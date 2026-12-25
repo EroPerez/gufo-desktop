@@ -1,7 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { openUrl } from "@tauri-apps/plugin-opener";
-  import type { Action } from "./api";
+  import { openLink, type Action } from "./api";
   import Icon from "./Icon.svelte";
   import type { Settings } from "./settings";
   import { parseStack, services, stackHost, type StackState } from "./stack";
@@ -133,7 +132,7 @@
         <li>
           <span><span class={["dot", service.up ? "ok" : "bad"]}></span> {service.label}</span>
           {#if service.url}
-            <button type="button" class="ghost link" title="Abrir en el navegador" onclick={() => openUrl(service.url)}>{service.url}</button>
+            <button type="button" class="ghost link" title="Abrir en el navegador" onclick={() => openLink(service.url)}>{service.url}</button>
           {:else}
             <span class="hint">{service.up ? "en marcha" : "parado"}</span>
           {/if}

@@ -21,6 +21,7 @@
   import SettingsView from "./lib/SettingsView.svelte";
   import StudioView from "./lib/StudioView.svelte";
   import { groupTasks, modalityNames, modalityOfModel, type Found, type Group, type Modality } from "./lib/studio";
+  import { parseStack } from "./lib/stack";
   import { getVersion } from "@tauri-apps/api/app";
   import { listen } from "@tauri-apps/api/event";
   import { onMount, tick, untrack } from "svelte";
@@ -279,6 +280,24 @@
       closed = true;
       clearTimeout(timer);
     };
+  });
+
+  // Models and extensions are asked to whoever is serving: with the strix-serve
+  // stack up, gufo may not even be installed here. Looked at once; the switch
+  // is the user's afterwards.
+  let followed = false;
+  $effect(() => {
+    if (followed || !where || (settings.connection.mode === "ssh" && status === null)) return;
+    followed = true;
+    untrack(async () => {
+      const before = settings.engine;
+      try {
+        const output = await list(where!, backend(settings, "strix"), "status");
+        if (settings.engine === before && serving.length === 0 && parseStack(output).up.has("stack-gufo")) settings.engine = "strix";
+      } catch {
+        // No strix-serve there.
+      }
+    });
   });
 
   $effect(() => saveSettings(settings));

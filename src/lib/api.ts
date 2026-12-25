@@ -28,6 +28,7 @@ export type ChatEvent =
 export const connect = (profile: Profile) => invoke<Status>("connect", { profile });
 export const disconnect = () => invoke<void>("disconnect");
 export const getStatus = () => invoke<Status>("status");
+export const openLink = (url: string) => invoke<void>("open_link", { url });
 export const discoverServers = (profile: Profile, ports: number[]) =>
   invoke<Found[]>("discover_servers", { profile, ports });
 export const cancelChat = (id: number) => invoke<void>("cancel_chat", { id });

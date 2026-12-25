@@ -63,11 +63,13 @@ impl Host {
             .collect();
         groups.sort_unstable();
         groups.dedup();
-        let rootless = runtime == Runtime::Docker
-            && std::process::Command::new("docker")
-                .args(["info", "--format", "{{.SecurityOptions}}"])
-                .output()
-                .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("rootless"));
+        let rootless = runtime == Runtime::Docker && {
+            let mut info = std::process::Command::new("docker");
+            info.args(["info", "--format", "{{.SecurityOptions}}"]);
+            crate::host_env::restore(&mut info);
+            info.output()
+                .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("rootless"))
+        };
         Ok(Self {
             home: std::env::var("HOME").map_err(|_| "No encuentro tu carpeta personal")?,
             // SAFETY: these calls cannot fail.

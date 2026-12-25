@@ -8,6 +8,7 @@ mod discover;
 mod engine;
 mod files;
 mod gufo;
+mod host_env;
 mod live;
 mod menu;
 mod process;
@@ -131,6 +132,33 @@ async fn api_request(
     };
     app.chats.lock().unwrap().remove(&id);
     result
+}
+
+/// Opens a link in the browser, which on Linux must not inherit the AppImage.
+#[tauri::command]
+async fn open_link(url: String) -> Result<(), String> {
+    if !["http://", "https://", "mailto:"]
+        .iter()
+        .any(|scheme| url.starts_with(scheme))
+    {
+        return Err(format!("Enlace no admitido: {url}"));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut command = tokio::process::Command::new("xdg-open");
+        command.arg(&url);
+        host_env::restore(command.as_std_mut());
+        let mut child = command
+            .spawn()
+            .map_err(|e| format!("No se pudo abrir el enlace: {e}"))?;
+        // Waited for, so that it does not stay as a zombie.
+        tauri::async_runtime::spawn(async move { child.wait().await });
+        Ok(())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
+    }
 }
 
 /// The gufo servers running where `profile` points.
@@ -500,6 +528,7 @@ pub fn run() {
             running_servers,
             api_request,
             discover_servers,
+            open_link,
             save_file,
             list,
             run_action,
