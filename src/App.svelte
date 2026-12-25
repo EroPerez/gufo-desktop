@@ -562,6 +562,7 @@
         onmodel={pickModel}
         {log}
         visible={view === "server"}
+        readStack={() => list(where!, backend(settings, "strix"), "status")}
         manageable={where !== null}
         busy={serverBusy}
         jobBusy={jobs.strix.log.running}

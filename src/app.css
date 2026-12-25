@@ -63,6 +63,7 @@ nav .item { justify-content: flex-start; border: 0; border-radius: 10px; backgro
 nav .item.active { background: var(--soft); font-weight: 600; }
 nav .item .dot { margin-left: auto; }
 .bottom { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
+.link { font-family: monospace; text-decoration: underline; }
 .found { list-style: none; margin: 0; padding: 0 12px; color: var(--muted); font-size: 0.85em; }
 nav .task { justify-content: flex-start; border-radius: 10px; padding: 6px 12px; font-weight: 450; text-align: left; }
 nav .status { justify-content: flex-start; align-items: flex-start; border-radius: 12px; padding: 10px 12px; text-align: left; }
@@ -160,6 +161,7 @@ label.check { flex-direction: row; align-items: center; font-weight: 450; }
 .switches { list-style: none; margin: 0; padding: 0; }
 .switches li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .switches li span { flex: 1; }
+.switches li span.hint { flex: none; }
 .group { display: flex; gap: 4px; }
 .activity { display: flex; gap: 12px; height: 38vh; flex: none; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--side); }
 .activity section { flex: 1; display: flex; flex-direction: column; min-width: 0; }

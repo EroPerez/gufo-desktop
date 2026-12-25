@@ -60,6 +60,8 @@ pub enum Listing {
     Version,
     /// The container engine strix-serve uses.
     Runtime,
+    /// What the strix-serve stack has running.
+    Status,
 }
 
 #[derive(Debug, Deserialize)]
@@ -256,6 +258,7 @@ pub fn listing(backend: &Backend, listing: Listing) -> Result<Invocation, String
         Listing::Extensions => &["extension", "list", "--json"],
         Listing::Version => &["--version"],
         Listing::Runtime => return backend.strix(vec!["runtime".into()]),
+        Listing::Status => return backend.strix(vec!["status".into()]),
     };
     backend.gufo_named(None, arguments)
 }

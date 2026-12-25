@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { untrack } from "svelte";
+  import { openUrl } from "@tauri-apps/plugin-opener";
   import type { Action } from "./api";
   import Icon from "./Icon.svelte";
   import type { Settings } from "./settings";
+  import { parseStack, services, stackHost, type StackState } from "./stack";
 
   let {
     form = $bindable(),
@@ -10,6 +13,9 @@
     onrun,
     onask,
     onupdate,
+    read,
+    destination,
+    visible,
   }: {
     form: Settings["stack"];
     models: string[];
@@ -17,7 +23,54 @@
     onrun: (action: Action, title: string) => void;
     onask: (message: string, confirm: string) => Promise<boolean>;
     onupdate: () => void;
+    /** What `strix-serve status` prints. */
+    read: () => Promise<string>;
+    /** The SSH destination, or null on this machine. */
+    destination: string | null;
+    visible: boolean;
   } = $props();
+
+  let live = $state<StackState | null>(null);
+  let unread = $state("");
+  const running = $derived(live ? services(live, stackHost(destination, live.lan)) : []);
+
+  async function refresh() {
+    try {
+      live = parseStack(await read());
+      unread = "";
+    } catch (cause) {
+      live = null;
+      unread = String(cause);
+    }
+  }
+
+  // Looked at again while shown, and as soon as a task ends.
+  $effect(() => {
+    if (!visible) return;
+    busy;
+    const every = destination === null ? 5000 : 20000;
+    let timer: ReturnType<typeof setTimeout>;
+    let closed = false;
+    async function look() {
+      await untrack(refresh);
+      if (!closed) timer = setTimeout(look, every);
+    }
+    untrack(look);
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+    };
+  });
+
+  /** Whether a switch is on, when the status tells. */
+  function isOn(setting: string): boolean | null {
+    if (!live) return null;
+    if (setting === "chat" || setting === "webui") return live.up.has("stack-webui");
+    if (setting === "litellm") return live.up.has("stack-litellm");
+    if (setting === "db") return live.up.has("stack-db");
+    if (setting === "lan") return live.up.size > 0 ? live.lan : null;
+    return null;
+  }
 
   const modalities = ["llm", "asr", "tts", "embedding", "rerank", "image", "video", "decision", "audio-generation", "frame-postprocess", "object-generation"];
   const switches = [
@@ -69,6 +122,31 @@
 </form>
 
 <div class="card">
+  <h3>En marcha</h3>
+  {#if unread}
+    <p class="error" role="alert">{unread}</p>
+  {:else if !live}
+    <p class="hint">Consultando strix-serve…</p>
+  {:else}
+    <ul class="switches">
+      {#each running as service (service.id)}
+        <li>
+          <span><span class={["dot", service.up ? "ok" : "bad"]}></span> {service.label}</span>
+          {#if service.url}
+            <button type="button" class="ghost link" title="Abrir en el navegador" onclick={() => openUrl(service.url)}>{service.url}</button>
+          {:else}
+            <span class="hint">{service.up ? "en marcha" : "parado"}</span>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+    {#if destination !== null && !live.lan}
+      <p class="hint">Los puertos solo se abren en el otro equipo; activa «Red local» para enlazarlos desde aquí.</p>
+    {/if}
+  {/if}
+</div>
+
+<div class="card">
   <h3>Estado</h3>
   <div class="buttons">
     <button type="button" onclick={() => stackCommand("status", "Estado del stack")} disabled={busy}>Estado</button>
@@ -104,11 +182,11 @@
   <ul class="switches">
     {#each switches as [setting, label]}
       <li>
-        <span>{label}</span>
+        <span>{#if isOn(setting) !== null}<span class={["dot", { ok: isOn(setting) }]}></span>{/if} {label}</span>
         <button type="button" onclick={() => turn(setting, label, true)} disabled={busy}>Encender</button>
         <button type="button" onclick={() => turn(setting, label, false)} disabled={busy}>Apagar</button>
       </li>
     {/each}
   </ul>
-  <p class="hint">«Estado» muestra cuáles están encendidos.</p>
+  <p class="hint">El punto verde marca lo que está encendido ahora.</p>
 </div>

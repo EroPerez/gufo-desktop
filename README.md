@@ -145,7 +145,9 @@ con icono genérico el gestor de archivos.
 La app detecta sola los servidores de `gufo` en marcha (puertos 8080 a 8100 y
 los que escribas), los haya arrancado ella, strix-serve o tú: cada uno dice en
 `/v1/models` qué sirve, y Audio, Imagen y demás usan el que corresponde. Por
-SSH hace falta `curl` en el otro equipo.
+SSH hace falta `curl` en el otro equipo. Con strix-serve, «Servidor → En
+marcha» enseña lo que está levantado según `strix-serve status`, con enlaces al
+chat, a LiteLLM y a cada API.
 
 ## Desarrollo
 

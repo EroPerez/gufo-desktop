@@ -134,7 +134,7 @@ export type Action =
   | { type: "stack"; command: "status" | "ps" | "metrics" | "update" | "profiles" }
   | { type: "switch"; setting: "chat" | "lan" | "autostart" | "litellm" | "webui" | "db"; on: boolean };
 
-export const list = (target: Target, backend: Backend, listing: "models" | "extensions" | "version" | "runtime") =>
+export const list = (target: Target, backend: Backend, listing: "models" | "extensions" | "version" | "runtime" | "status") =>
   invoke<string>("list", { target, backend, listing });
 export const runAction = (target: Target, backend: Backend, action: Action) =>
   invoke<void>("run_action", { target, backend, action });
