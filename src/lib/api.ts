@@ -1,0 +1,102 @@
+import { Channel, invoke } from "@tauri-apps/api/core";
+
+export type Profile =
+  | { mode: "local"; port: number }
+  | { mode: "ssh"; destination: string; sshPort: number | null; remotePort: number }
+  | { mode: "url"; baseUrl: string };
+
+export type Status =
+  | { state: "ready"; models: Model[] }
+  | { state: "loading"; progress: number; message: string }
+  | { state: "offline"; message: string };
+
+export interface Model {
+  id: string;
+  contextLength: number | null;
+}
+
+export interface Message {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+export type ChatEvent =
+  | { type: "delta"; content: string; reasoning: string }
+  | { type: "done"; finishReason: string };
+
+export const connect = (profile: Profile) => invoke<Status>("connect", { profile });
+export const disconnect = () => invoke<void>("disconnect");
+export const getStatus = () => invoke<Status>("status");
+export const cancelChat = (id: number) => invoke<void>("cancel_chat", { id });
+
+export function chat(
+  id: number,
+  model: string,
+  messages: Message[],
+  options: ChatOptions,
+  onEvent: (event: ChatEvent) => void,
+): Promise<void> {
+  const channel = new Channel<ChatEvent>();
+  channel.onmessage = onEvent;
+  return invoke<void>("chat", { id, model, messages, options, onEvent: channel });
+}
+
+export type Target = { mode: "local" } | { mode: "ssh"; destination: string; sshPort: number | null };
+
+export interface LaunchConfig {
+  program: string;
+  model: string;
+  servedName: string;
+  port: number;
+  extraArgs: string;
+  modelsDir: string;
+  extensionsDir: string;
+}
+
+export interface LogBatch {
+  lines: string[];
+  next: number;
+  running: boolean;
+  exit: string | null;
+  ok: boolean;
+}
+
+export const startServer = (target: Target, config: LaunchConfig) =>
+  invoke<void>("start_server", { target, config });
+export const stopServer = () => invoke<void>("stop_server");
+export const serverLogs = (after: number) => invoke<LogBatch>("server_logs", { after });
+
+export interface ChatOptions {
+  temperature: number | null;
+  maxTokens: number | null;
+  reasoningEffort: string | null;
+}
+
+export type EngineKind = "gufo" | "strix";
+
+export interface Backend {
+  kind: EngineKind;
+  program: string;
+  modelsDir: string;
+  extensionsDir: string;
+}
+
+export type Action =
+  | { type: "modelInstall" | "modelRemove" | "modelVerify"; id: string }
+  | { type: "modelUpdate" | "extensionUpdate" | "diagnose" | "down" }
+  | { type: "extensionInstall"; source: string; confirmed: boolean }
+  | { type: "extensionRemove"; name: string }
+  | { type: "up"; model: string; context: string; halogen: boolean; force: boolean }
+  | { type: "add"; modality: string; model: string; context: string }
+  | { type: "remove"; modality: string; model: string }
+  | { type: "stackLogs"; name: string }
+  | { type: "stack"; command: "status" | "ps" | "metrics" | "update" | "profiles" }
+  | { type: "switch"; setting: "chat" | "lan" | "autostart" | "litellm" | "webui" | "db"; on: boolean };
+
+export const list = (target: Target, backend: Backend, listing: "models" | "extensions") =>
+  invoke<string>("list", { target, backend, listing });
+export const runAction = (target: Target, backend: Backend, action: Action) =>
+  invoke<void>("run_action", { target, backend, action });
+export const cancelAction = (kind: EngineKind) => invoke<void>("cancel_action", { kind });
+export const actionLogs = (kind: EngineKind, after: number) =>
+  invoke<LogBatch>("action_logs", { kind, after });

@@ -1,1 +1,70 @@
 # gufo-desktop
+
+Aplicación de escritorio para [Gufo](https://github.com/gufo-org/gufo), hecha con
+Tauri 2 y Svelte. La interfaz corre en Linux, Windows y macOS; el motor sigue
+necesitando una máquina AMD Ryzen AI, que puede ser la misma u otra.
+
+## Dos motores
+
+**gufo** (directo) y **[strix-serve](https://github.com/EroPerez/strix-serve)**
+(el stack en contenedores) se usan a la vez: un selector en Modelos, Extensiones
+y Servidor cambia entre ellos, y cada uno tiene su propia tarea en curso, así que
+una descarga en uno no bloquea al otro.
+
+Todo corre en este equipo o en el remoto por SSH, según la conexión elegida. El
+equipo remoto debe ser Linux. Por URL solo hay chat.
+
+| Vista | Qué hace |
+|---|---|
+| Modelos | Lista el catálogo; descarga, verifica, actualiza y borra |
+| Extensiones | Instala (registro, carpeta o URL), actualiza y quita |
+| Servidor · gufo | Arranca y para `gufo serve`, con sus logs; se detiene al cerrar la app |
+| Servidor · strix-serve | Levanta y para el stack, instancias adicionales, componentes, estado, métricas, perfiles y logs; sigue en marcha al cerrar la app |
+| Ajustes | Ejecutables y carpetas, instrucciones de sistema y parámetros del chat, tema, diagnóstico |
+
+- Los ejecutables son `gufo` y `~/.strix-serve/bin/strix-serve`; se cambian en
+  Ajustes. Por SSH, si no están en el `PATH` de una sesión no interactiva,
+  escribe la ruta completa.
+- Una extensión es código nativo que se ejecuta con tus permisos: la app pide
+  confirmación antes de instalarla.
+- La app no guarda tokens. Para modelos con licencia en Hugging Face, ejecuta
+  `hf auth login` en el equipo del motor.
+- `strix-serve keys`, `share` y `unshare` no están en la app a propósito:
+  imprimen secretos o publican el servidor en Internet.
+
+## Conexión
+
+| Modo | Cuándo | Qué hace |
+|---|---|---|
+| En este equipo | La app corre en la máquina AMD | Usa `http://127.0.0.1:PUERTO` |
+| Remota por SSH | Otra máquina (recomendado) | Abre un túnel con el `ssh` del sistema |
+| Remota por URL | VPN o proxy inverso | Usa la URL tal cual |
+
+Gufo no tiene autenticación. Con SSH su puerto sigue cerrado a la red. El modo
+URL no envía credenciales, así que úsalo solo dentro de una red privada o VPN.
+
+El túnel no pide contraseñas: necesitas una clave SSH (o un agente) y haber
+aceptado la huella del equipo. Comprueba que esto entra sin preguntar nada:
+
+```sh
+ssh -o BatchMode=yes usuario@equipo true
+```
+
+## Desarrollo
+
+Requisitos: Node 22, Rust 1.89 o posterior y los
+[requisitos de Tauri](https://v2.tauri.app/start/prerequisites/) de tu sistema.
+
+```sh
+npm install
+npm run tauri dev     # app en modo desarrollo
+npm run tauri build   # instaladores del sistema actual
+npm run check && npm test
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+## Pendiente
+
+- Editar desde la app los ficheros de configuración de strix-serve.
+- Guardar las conversaciones y mostrar Markdown.
+- Voz, imagen y video.
