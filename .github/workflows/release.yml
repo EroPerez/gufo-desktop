@@ -112,7 +112,8 @@ jobs:
         shell: bash
         run: |
           mkdir out
-          find src-tauri/target -path '*/release/bundle/*' -type f \
+          # Only ours: the AppImage tooling leaves its own executables there.
+          find src-tauri/target -path '*/release/bundle/*' -type f -name 'Gufo*' \
             \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.exe' -o -name '*.msi' -o -name '*.dmg' \) \
             -print0 | while IFS= read -r -d '' file; do
               # GitHub rewrites spaces in asset names, which would break the checksums.
