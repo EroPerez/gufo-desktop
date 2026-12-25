@@ -1,6 +1,6 @@
 # Publishes a release when main carries a version that has none yet. To release,
 # raise the version in package.json, src-tauri/Cargo.toml and
-# src-tauri/tauri.conf.json and merge it.
+# src-tauri/tauri.conf.json, update src-tauri/Cargo.lock and merge it.
 name: Release
 on:
   push:
@@ -42,6 +42,13 @@ jobs:
               echo "::notice::v$version ya está publicada"
               build=false
             else
+              # A release keeps a tag that already exists, whatever --target
+              # says: the installers and the source would not match.
+              tagged=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/v$version" "refs/tags/v$version^{}" | tail -n 1 | cut -f 1)
+              if [ -n "$tagged" ] && [ "$tagged" != "$GITHUB_SHA" ]; then
+                echo "::error::La etiqueta v$version ya existe en otro commit ($tagged): bórrala o sube la versión"
+                exit 1
+              fi
               publish=true
             fi
           fi
