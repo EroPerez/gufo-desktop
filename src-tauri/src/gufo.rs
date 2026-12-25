@@ -2,6 +2,9 @@
 
 use std::time::Duration;
 
+use base64::prelude::{BASE64_STANDARD, Engine};
+use reqwest::Method;
+use reqwest::multipart::{Form, Part};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -62,6 +65,60 @@ impl ChatOptions {
 pub enum ChatEvent {
     Delta { content: String, reasoning: String },
     Done { finish_reason: String },
+}
+
+/// A call to one of the `/v1` routes: JSON, or multipart when it has files.
+#[derive(Debug, Deserialize)]
+pub struct ApiRequest {
+    pub method: String,
+    pub path: String,
+    #[serde(default)]
+    pub json: Option<Value>,
+    /// Text fields of a multipart body.
+    #[serde(default)]
+    pub fields: Vec<(String, String)>,
+    #[serde(default)]
+    pub files: Vec<Upload>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Upload {
+    pub field: String,
+    pub name: String,
+    pub mime: String,
+    /// Base64.
+    pub data: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiResponse {
+    pub content_type: String,
+    /// Base64, since results can be audio, video or meshes.
+    pub body: String,
+}
+
+fn multipart(fields: Vec<(String, String)>, files: Vec<Upload>) -> Result<Form, String> {
+    let mut form = Form::new();
+    for (name, value) in fields {
+        form = form.text(name, value);
+    }
+    for file in files {
+        let bytes = BASE64_STANDARD
+            .decode(&file.data)
+            .map_err(|e| format!("Archivo ilegible: {e}"))?;
+        let mime = if file.mime.is_empty() {
+            "application/octet-stream"
+        } else {
+            &file.mime
+        };
+        let part = Part::bytes(bytes)
+            .file_name(file.name)
+            .mime_str(mime)
+            .map_err(|e| e.to_string())?;
+        form = form.part(file.field, part);
+    }
+    Ok(form)
 }
 
 #[derive(Clone)]
@@ -136,6 +193,42 @@ impl Server {
             })
             .collect();
         Ok(Status::Ready { models })
+    }
+
+    pub async fn request(&self, request: ApiRequest) -> Result<ApiResponse, String> {
+        let method = match request.method.as_str() {
+            "GET" => Method::GET,
+            "POST" => Method::POST,
+            "DELETE" => Method::DELETE,
+            other => return Err(format!("Método no admitido: {other}")),
+        };
+        // The page only ever needs the API, never another part of the server.
+        if !request.path.starts_with("/v1/") || request.path.contains("..") {
+            return Err(format!("Ruta no admitida: {}", request.path));
+        }
+        let mut builder = self.http.request(method, self.url(&request.path));
+        if !request.files.is_empty() {
+            builder = builder.multipart(multipart(request.fields, request.files)?);
+        } else if let Some(json) = &request.json {
+            builder = builder.json(json);
+        }
+        let response = builder.send().await.map_err(describe)?;
+        let code = response.status();
+        if !code.is_success() {
+            let body: Value = response.json().await.unwrap_or_default();
+            return Err(error_message(&body, code));
+        }
+        let content_type = response
+            .headers()
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_string();
+        let body = response.bytes().await.map_err(describe)?;
+        Ok(ApiResponse {
+            content_type,
+            body: BASE64_STANDARD.encode(body),
+        })
     }
 
     /// Streams one answer. Dropping the future closes the connection, which

@@ -20,7 +20,7 @@ describe("appendBatch", () => {
 describe("parseSettings", () => {
   it("fills what is missing and survives garbage", () => {
     const saved = parseSettings('{"server":{"model":"qwen","program":"/opt/gufo"}}');
-    expect(saved.server).toMatchObject({ model: "qwen", port: 8080 });
+    expect(saved.servers.llm).toMatchObject({ model: "qwen", port: 8080 });
     // Where the previous version kept the path to gufo.
     expect(saved.engines.gufo.program).toBe("/opt/gufo");
     expect(parseSettings("{nope").connection.mode).toBe("local");

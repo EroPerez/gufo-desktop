@@ -15,6 +15,38 @@ const CHAT: &[Entry] = &[
     SEPARATOR,
     ("chat.stop", "Detener respuesta", None),
 ];
+const MEDIA: &[Entry] = &[
+    (
+        "view.audio",
+        "Audio: voz y transcripción",
+        Some("CmdOrCtrl+6"),
+    ),
+    ("view.image", "Imagen", Some("CmdOrCtrl+7")),
+    ("view.video", "Video", Some("CmdOrCtrl+8")),
+    (
+        "view.tools",
+        "Otras: embeddings, reranking, 3D…",
+        Some("CmdOrCtrl+9"),
+    ),
+    SEPARATOR,
+    ("audio.transcribe", "Transcribir audio", None),
+    ("audio.speak", "Texto a voz", None),
+    ("audio.music", "Música", None),
+    ("audio.sound", "Efectos de sonido", None),
+    SEPARATOR,
+    ("image.generate", "Generar imagen", None),
+    ("image.edit", "Editar imagen", None),
+    ("image.upscale", "Ampliar imagen", None),
+    SEPARATOR,
+    ("video.generate", "Generar video", None),
+    ("video.upscale", "Ampliar video", None),
+    ("video.interpolate", "Interpolar fotogramas", None),
+    SEPARATOR,
+    ("tools.embeddings", "Embeddings", None),
+    ("tools.rerank", "Reranking", None),
+    ("tools.decision", "Decisiones", None),
+    ("tools.object", "Objetos 3D", None),
+];
 const MODELS: &[Entry] = &[
     ("view.models", "Ver modelos", Some("CmdOrCtrl+2")),
     ("models.gufo", "Modelos de gufo", None),
@@ -112,6 +144,7 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         ],
     )?)?;
     menu.append(&submenu(app, "Chat", CHAT)?)?;
+    menu.append(&submenu(app, "Multimedia", MEDIA)?)?;
     menu.append(&submenu(app, "Modelos", MODELS)?)?;
     menu.append(&submenu(app, "Extensiones", EXTENSIONS)?)?;
     menu.append(&server)?;

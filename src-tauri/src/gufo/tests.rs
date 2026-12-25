@@ -172,3 +172,44 @@ fn sends_only_the_options_that_are_set() {
     options.apply(&mut body);
     assert_eq!(body, json!({ "max_tokens": 64 }));
 }
+
+fn get(path: &str) -> ApiRequest {
+    ApiRequest {
+        method: "GET".into(),
+        path: path.into(),
+        json: None,
+        fields: Vec::new(),
+        files: Vec::new(),
+    }
+}
+
+#[tokio::test]
+async fn requests_return_the_body_or_the_server_error() {
+    let server = fake(&[
+        ("/v1/audio/voices", "200 OK", "hola"),
+        (
+            "/v1/videos/x",
+            "404 Not Found",
+            r#"{"error":{"message":"no such job"}}"#,
+        ),
+    ])
+    .await;
+    let response = server.request(get("/v1/audio/voices")).await.unwrap();
+    assert_eq!(response.body, "aG9sYQ==");
+    let error = server.request(get("/v1/videos/x")).await.unwrap_err();
+    assert_eq!(error, "no such job");
+    assert!(server.request(get("/metrics")).await.is_err());
+    assert!(server.request(get("/v1/../metrics")).await.is_err());
+}
+
+#[test]
+fn builds_multipart_bodies() {
+    let upload = |data: &str, mime: &str| Upload {
+        field: "file".into(),
+        name: "a.wav".into(),
+        mime: mime.into(),
+        data: data.into(),
+    };
+    assert!(multipart(Vec::new(), vec![upload("aGk=", "")]).is_ok());
+    assert!(multipart(Vec::new(), vec![upload("!", "audio/wav")]).is_err());
+}

@@ -38,7 +38,7 @@ describe("settings", () => {
   });
 
   it("turns the server fields into options", () => {
-    const { server } = parseSettings('{"server":{"context":"64k","sessions":2,"extraArgs":"--npu"}}');
-    expect(serveArguments(server)).toBe("--context 64k --sessions 2 --npu");
+    const { servers } = parseSettings('{"server":{"context":"64k","sessions":2,"extraArgs":"--npu"}}');
+    expect(serveArguments("llm", servers.llm)).toBe("--context 64k --sessions 2 --npu");
   });
 });
