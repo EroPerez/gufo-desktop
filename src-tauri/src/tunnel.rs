@@ -66,7 +66,7 @@ impl Tunnel {
 }
 
 /// A destination starting with `-` would be read by ssh as an option.
-fn check_destination(destination: &str) -> Result<(), String> {
+pub fn check_destination(destination: &str) -> Result<(), String> {
     if destination.is_empty()
         || destination.starts_with('-')
         || destination

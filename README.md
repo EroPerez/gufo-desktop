@@ -4,11 +4,18 @@ Aplicación de escritorio para [Gufo](https://github.com/gufo-org/gufo), hecha c
 Tauri 2 y Svelte. La interfaz corre en Linux, Windows y macOS; el motor sigue
 necesitando una máquina AMD Ryzen AI, que puede ser la misma u otra.
 
-La app no arranca el servidor todavía: ponlo en marcha en la máquina AMD.
+## Servidor
 
-```sh
-gufo serve llm --model qwen4-35b-a3b-q4 --served-model-name qwen
-```
+La vista **Servidor** arranca y para `gufo serve` y muestra sus logs, en este
+equipo o en el remoto por SSH (según la conexión elegida). El servidor se detiene
+al cerrar la app. Para dejarlo como servicio, usa el de gufo y solo conéctate.
+
+- El ejecutable es `gufo`. Por SSH, si no está en el `PATH` de una sesión no
+  interactiva, escribe la ruta completa. El equipo remoto debe ser Linux.
+- Para usar el contenedor, indica un script que haga `exec podman run --rm -i …
+  gufo "$@"` (sin `-t`).
+- Si gufo aún no tiene el modelo, lo descarga al arrancar; el progreso sale en
+  los logs.
 
 ## Conexión
 
@@ -43,7 +50,6 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ## Pendiente
 
-- Arrancar y parar `gufo serve` desde la app, con sus logs.
 - Descargar modelos y ejecutar `gufo diagnose`.
 - Guardar las conversaciones y mostrar Markdown.
 - Voz, imagen y video.

@@ -2,19 +2,24 @@
   import { tick } from "svelte";
   import { cancelChat, chat, type Model } from "./api";
   import { applyEvent, emptyAnswer, history, userTurn, type Turn } from "./chat";
+  import Icon from "./Icon.svelte";
+  import mark from "./mark.svg";
 
-  let { models }: { models: Model[] } = $props();
+  let {
+    models,
+    turns = $bindable(),
+    activeId = $bindable(),
+  }: { models: Model[]; turns: Turn[]; activeId: number | null } = $props();
 
-  let turns = $state<Turn[]>([]);
   let draft = $state("");
   let chosen = $state("");
-  let activeId = $state<number | null>(null);
-  let log: HTMLElement;
+  let log = $state<HTMLElement>();
   let nextId = 1;
 
   const model = $derived(models.some((m) => m.id === chosen) ? chosen : (models[0]?.id ?? ""));
 
   async function scrollDown() {
+    if (!log) return;
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
     await tick();
     if (atBottom) log.scrollTop = log.scrollHeight;
@@ -30,7 +35,7 @@
     const id = nextId++;
     activeId = id;
     await tick();
-    log.scrollTop = log.scrollHeight;
+    if (log) log.scrollTop = log.scrollHeight;
     try {
       await chat(id, model, messages, (event) => {
         turns[answer] = applyEvent(turns[answer], event);
@@ -51,51 +56,50 @@
   }
 </script>
 
-<main>
-  <header>
-    <label>
-      Modelo
-      <select value={model} onchange={(e) => (chosen = e.currentTarget.value)} disabled={!models.length}>
-        {#each models as m (m.id)}
-          <option value={m.id}>{m.id}</option>
+<div class={["chat", { empty: !turns.length }]}>
+  {#if turns.length}
+    <section bind:this={log} aria-live="polite">
+      <div class="column">
+        {#each turns as turn}
+          <article class={turn.role}>
+            {#if turn.reasoning}
+              <details>
+                <summary>Razonamiento</summary>
+                <p>{turn.reasoning}</p>
+              </details>
+            {/if}
+            {#if turn.content}<p>{turn.content}</p>{/if}
+            {#if turn.note}<p class="error">{turn.note}</p>{/if}
+          </article>
         {/each}
-      </select>
-    </label>
-    <button type="button" onclick={() => (turns = [])} disabled={activeId !== null || !turns.length}>
-      Nuevo chat
-    </button>
-  </header>
+      </div>
+    </section>
+  {:else}
+    <h2 class="greeting"><img src={mark} alt="" width="44" height="44" /> ¿En qué te ayudo?</h2>
+  {/if}
 
-  <section bind:this={log} aria-live="polite">
-    {#if !turns.length}
-      <p class="hint">{models.length ? "Escribe un mensaje para empezar." : "Conéctate a un servidor gufo."}</p>
-    {/if}
-    {#each turns as turn}
-      <article class={turn.role}>
-        {#if turn.reasoning}
-          <details>
-            <summary>Razonamiento</summary>
-            <p>{turn.reasoning}</p>
-          </details>
+  <div class="column composer-area">
+    <div class="composer">
+      <textarea
+        rows="2"
+        placeholder={models.length ? "Pregunta lo que quieras" : "Conecta o arranca un servidor para empezar"}
+        aria-label="Mensaje"
+        bind:value={draft}
+        {onkeydown}
+      ></textarea>
+      <div class="toolbar">
+        <select aria-label="Modelo" value={model} onchange={(e) => (chosen = e.currentTarget.value)} disabled={!models.length}>
+          {#if !models.length}<option value="">Sin modelo</option>{/if}
+          {#each models as m (m.id)}
+            <option value={m.id}>{m.id}</option>
+          {/each}
+        </select>
+        {#if activeId !== null}
+          <button type="button" class="round" aria-label="Detener" onclick={() => activeId !== null && cancelChat(activeId)}><Icon name="stop" /></button>
+        {:else}
+          <button type="button" class="round" aria-label="Enviar" onclick={send} disabled={!model || !draft.trim()}><Icon name="send" /></button>
         {/if}
-        {#if turn.content}<p>{turn.content}</p>{/if}
-        {#if turn.note}<p class="note">{turn.note}</p>{/if}
-      </article>
-    {/each}
-  </section>
-
-  <footer>
-    <textarea
-      rows="3"
-      placeholder="Mensaje (Enter envía, Mayús+Enter salta de línea)"
-      aria-label="Mensaje"
-      bind:value={draft}
-      {onkeydown}
-    ></textarea>
-    {#if activeId !== null}
-      <button type="button" onclick={() => activeId !== null && cancelChat(activeId)}>Detener</button>
-    {:else}
-      <button type="button" onclick={send} disabled={!model || !draft.trim()}>Enviar</button>
-    {/if}
-  </footer>
-</main>
+      </div>
+    </div>
+  </div>
+</div>

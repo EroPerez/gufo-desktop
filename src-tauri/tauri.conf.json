@@ -12,7 +12,7 @@
   "app": {
     "windows": [{ "title": "Gufo Desktop", "width": 960, "height": 680, "minWidth": 640, "minHeight": 420 }],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
     }
   },
   "bundle": {

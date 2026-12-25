@@ -1,5 +1,6 @@
 mod connection;
 mod gufo;
+mod process;
 mod tunnel;
 
 use std::collections::HashMap;
@@ -11,6 +12,7 @@ use tokio::sync::oneshot;
 
 use connection::Profile;
 use gufo::{ChatEvent, Message, Server, Status};
+use process::{LaunchConfig, LogBatch, ServerProcess, Target};
 use tunnel::Tunnel;
 
 struct Session {
@@ -22,6 +24,8 @@ struct Session {
 #[derive(Default)]
 struct App {
     session: tokio::sync::Mutex<Option<Session>>,
+    /// The `gufo serve` the app started. It outlives connections.
+    process: tokio::sync::Mutex<Option<ServerProcess>>,
     /// Running answers, by the frontend's id.
     chats: Mutex<HashMap<u64, oneshot::Sender<()>>>,
 }
@@ -109,6 +113,44 @@ fn cancel_chat(app: State<'_, App>, id: u64) {
     }
 }
 
+#[tauri::command]
+async fn start_server(
+    app: State<'_, App>,
+    target: Target,
+    config: LaunchConfig,
+) -> Result<(), String> {
+    let mut process = app.process.lock().await;
+    if process.as_ref().is_some_and(ServerProcess::is_running) {
+        return Err("Ya hay un servidor en marcha".into());
+    }
+    *process = Some(ServerProcess::start(&target, &config)?);
+    Ok(())
+}
+
+#[tauri::command]
+async fn stop_server(app: State<'_, App>) -> Result<(), String> {
+    // The lock is not held while waiting, so that the logs keep flowing.
+    let stopped = app
+        .process
+        .lock()
+        .await
+        .as_mut()
+        .map(ServerProcess::request_stop);
+    if let Some(stopped) = stopped {
+        stopped.await;
+    }
+    Ok(())
+}
+
+/// Log lines from `after` on, and whether the server still runs.
+#[tauri::command]
+async fn server_logs(app: State<'_, App>, after: u64) -> Result<LogBatch, String> {
+    Ok(match app.process.lock().await.as_ref() {
+        Some(process) => process.logs(after),
+        None => LogBatch::default(),
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -118,16 +160,26 @@ pub fn run() {
             disconnect,
             status,
             chat,
-            cancel_chat
+            cancel_chat,
+            start_server,
+            stop_server,
+            server_logs
         ])
         .build(tauri::generate_context!())
         .expect("error while building the application")
         .run(|handle, event| {
-            // The process exits without dropping the state: close the tunnel here.
-            if let RunEvent::Exit = event
-                && let Ok(mut session) = handle.state::<App>().session.try_lock()
-            {
-                *session = None;
+            // The process exits without dropping the state: stop the server and
+            // close the tunnel here.
+            if let RunEvent::Exit = event {
+                let app = handle.state::<App>();
+                tauri::async_runtime::block_on(async {
+                    if let Some(mut process) = app.process.lock().await.take() {
+                        process.request_stop().await;
+                    }
+                });
+                if let Ok(mut session) = app.session.try_lock() {
+                    *session = None;
+                }
             }
         });
 }

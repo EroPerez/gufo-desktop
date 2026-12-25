@@ -39,3 +39,25 @@ export function chat(
   channel.onmessage = onEvent;
   return invoke<void>("chat", { id, model, messages, onEvent: channel });
 }
+
+export type Target = { mode: "local" } | { mode: "ssh"; destination: string; sshPort: number | null };
+
+export interface LaunchConfig {
+  program: string;
+  model: string;
+  servedName: string;
+  port: number;
+  extraArgs: string;
+}
+
+export interface LogBatch {
+  lines: string[];
+  next: number;
+  running: boolean;
+  exit: string | null;
+}
+
+export const startServer = (target: Target, config: LaunchConfig) =>
+  invoke<void>("start_server", { target, config });
+export const stopServer = () => invoke<void>("stop_server");
+export const serverLogs = (after: number) => invoke<LogBatch>("server_logs", { after });
