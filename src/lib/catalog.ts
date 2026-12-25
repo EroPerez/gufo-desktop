@@ -3,6 +3,8 @@
 export interface CatalogModel {
   id: string;
   extension: string;
+  /** Which of the extension's providers runs it. */
+  provider: string;
   description: string;
   status: string;
   downloadable: boolean;
@@ -40,6 +42,7 @@ export function parseModels(output: string): CatalogModel[] {
   return entries(output, "models").map((model) => ({
     id: text(model.id),
     extension: text(model.extension),
+    provider: text(model.provider),
     description: text(model.description),
     status: text(model.status),
     downloadable: model.downloadable === true,

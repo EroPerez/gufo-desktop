@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    actionLogs, cancelAction, cancelChat, connect, disconnect, getStatus, list, runAction, serverLogs,
+    actionLogs, cancelAction, cancelChat, connect, disconnect, getStatus, list, runAction, runningServers, serverLogs,
     startServer, stopServer, type Action, type EngineKind, type Model, type Profile, type Status,
   } from "./lib/api";
   import { isInstalled, isUnreviewed, parseExtensions, parseModels, type CatalogModel, type Extension } from "./lib/catalog";
@@ -18,11 +18,13 @@
   import ServerView from "./lib/ServerView.svelte";
   import { backend, loadSettings, saveSettings, serveArguments, target } from "./lib/settings";
   import SettingsView from "./lib/SettingsView.svelte";
+  import StudioView from "./lib/StudioView.svelte";
+  import { groupTasks, modalityOfModel, type Group, type Modality } from "./lib/studio";
   import { getVersion } from "@tauri-apps/api/app";
   import { listen } from "@tauri-apps/api/event";
   import { onMount, tick, untrack } from "svelte";
 
-  type View = "chat" | "models" | "extensions" | "server" | "connection" | "settings";
+  type View = Group | "chat" | "models" | "extensions" | "server" | "connection" | "settings";
   const kinds: EngineKind[] = ["gufo", "strix"];
   const names: Record<EngineKind, string> = { gufo: "gufo", strix: "strix-serve" };
 
@@ -33,7 +35,13 @@
   let status = $state<Status | null>(null);
   let connecting = $state(false);
   let connectionError = $state("");
-  let log = $state(emptyLog);
+  /** The output of each `gufo serve` the app started, by modality. */
+  let logs = $state<Partial<Record<Modality, typeof emptyLog>>>({});
+  /** The modalities whose server is running. */
+  let serving = $state<string[]>([]);
+  /** The task on screen of each media view. */
+  let tasks = $state<Record<Group, string>>({ audio: "transcribe", image: "generate", video: "generate", tools: "embeddings" });
+  const studios: [Group, string][] = [["audio", "Audio"], ["image", "Imagen"], ["video", "Video"], ["tools", "Otras"]];
   let serverBusy = $state(false);
   let serverError = $state("");
   /** The task of each engine: what it is doing and what it prints. */
@@ -63,6 +71,7 @@
   const extensionList = $derived(extensionLists[source] ?? emptyListing<Extension>());
   const installed = $derived(modelList.items.filter(isInstalled).map((m) => m.id));
   const job = $derived(jobs[settings.engine]);
+  const log = $derived(logs[settings.modality] ?? emptyLog);
 
   function profile(): Profile {
     const { mode, port, destination, sshPort, remotePort, baseUrl } = settings.connection;
@@ -95,15 +104,21 @@
     if (!where) return;
     serverBusy = true;
     serverError = "";
-    const { connection, server } = settings;
+    const { connection, modality } = settings;
+    const server = settings.servers[modality];
     const { program, modelsDir, extensionsDir } = settings.engines.gufo;
     try {
-      await startServer(where, { ...server, program, modelsDir, extensionsDir, extraArgs: serveArguments(server) });
-      log = { ...log, running: true, exit: null };
-      // Point the chat at the server just started.
-      if (connection.mode === "ssh") connection.remotePort = server.port;
-      else connection.port = server.port;
-      await onconnect();
+      const config = { ...server, modality, program, modelsDir, extensionsDir, extraArgs: serveArguments(modality, server) };
+      await startServer(where, config);
+      logs[modality] = { ...(logs[modality] ?? emptyLog), running: true, exit: null };
+      serving = [...new Set([...serving, modality])];
+      // Point the chat, or the modality's view, at the server just started.
+      if (modality !== "llm") settings.ports[modality] = server.port;
+      else {
+        if (connection.mode === "ssh") connection.remotePort = server.port;
+        else connection.port = server.port;
+        await onconnect();
+      }
     } catch (cause) {
       serverError = String(cause);
     } finally {
@@ -111,10 +126,20 @@
     }
   }
 
+  /** A model was chosen in the server form: switch to the modality it is for,
+   * leaving the form it was typed into as it was. */
+  function pickModel(model: string, previous: string) {
+    const found = modalityOfModel(model, modelList.items);
+    if (!found || found === settings.modality) return;
+    settings.servers[settings.modality].model = previous;
+    settings.servers[found].model = model;
+    settings.modality = found;
+  }
+
   async function onstop() {
     serverBusy = true;
     try {
-      await stopServer();
+      await stopServer(settings.modality);
     } finally {
       serverBusy = false;
     }
@@ -180,7 +205,8 @@
     view;
     settings.engine;
     untrack(() => {
-      if (view === "models" && !modelLists[source]) loadModels();
+      // The server view reads the catalog to know what each model is for.
+      if ((view === "models" || (view === "server" && where && settings.engine === "gufo")) && !modelLists[source]) loadModels();
       if (view === "extensions" && !extensionLists[source]) loadExtensions();
     });
   });
@@ -219,7 +245,12 @@
     let closed = false;
     async function poll() {
       try {
-        log = appendBatch(log, await serverLogs(log.next));
+        serving = await runningServers();
+        for (const modality of new Set([settings.modality, ...serving, ...Object.keys(logs)] as Modality[])) {
+          const known = logs[modality] ?? emptyLog;
+          const batch = await serverLogs(modality, known.next);
+          if (batch.next || known.next) logs[modality] = appendBatch(known, batch);
+        }
         for (const kind of kinds) {
           const current = jobs[kind];
           const batch = await actionLogs(kind, current.log.next);
@@ -230,7 +261,7 @@
           if (wasRunning && !batch.running) finished(current.type, batch.ok);
         }
       } finally {
-        const active = log.running || kinds.some((kind) => jobs[kind].log.running);
+        const active = serving.length > 0 || kinds.some((kind) => jobs[kind].log.running);
         if (!closed) timer = setTimeout(poll, active ? 500 : 2000);
       }
     }
@@ -271,6 +302,18 @@
     "view.server": () => show("server"),
     "view.connection": () => show("connection"),
     "view.settings": () => show("settings"),
+    ...Object.fromEntries(
+      studios.flatMap(([group]) => [
+        [`view.${group}`, () => show(group)],
+        ...groupTasks(group).map((task) => [
+          `${group}.${task.id}`,
+          () => {
+            tasks[group] = task.id;
+            show(group);
+          },
+        ]),
+      ]),
+    ),
     "models.gufo": () => show("models", "gufo"),
     "models.strix": () => show("models", "strix"),
     "models.reload": () => {
@@ -328,6 +371,10 @@
 
   const nav = [
     ["chat", "Chat", "chat"],
+    ["audio", "Audio", "audio"],
+    ["image", "Imagen", "image"],
+    ["video", "Video", "video"],
+    ["tools", "Otras", "tools"],
     ["models", "Modelos", "box"],
     ["extensions", "Extensiones", "puzzle"],
     ["server", "Servidor", "server"],
@@ -345,7 +392,7 @@
     {#each nav as [id, text, icon]}
       <button class={["item", { active: view === id }]} aria-current={view === id ? "page" : undefined} onclick={() => (view = id)}>
         <Icon name={icon} /> {text}
-        {#if id === "server" && log.running}<span class="dot ok"></span>{/if}
+        {#if id === "server" && serving.length > 0}<span class="dot ok"></span>{/if}
       </button>
     {/each}
 
@@ -371,6 +418,11 @@
     <div class="view" hidden={view !== "chat"}>
       <ChatView {models} settings={settings.chat} bind:turns bind:activeId />
     </div>
+    {#each studios as [group, title]}
+      <div class="view" hidden={view !== group}>
+        <StudioView {group} {title} bind:active={tasks[group]} bind:ports={settings.ports} {profile} />
+      </div>
+    {/each}
     <div class="view" hidden={view !== "models"}>
       {#if where}
         <ModelsView
@@ -380,7 +432,10 @@
           onreload={loadModels}
           onrun={(action, title) => run(settings.engine, action, title)}
           onuse={(id) => {
-            if (settings.engine === "gufo") settings.server.model = id;
+            if (settings.engine === "gufo") {
+              settings.modality = modalityOfModel(id, modelList.items) ?? settings.modality;
+              settings.servers[settings.modality].model = id;
+            }
             else settings.stack.model = id;
             view = "server";
           }}
@@ -409,10 +464,14 @@
     <div class="view" hidden={view !== "server"}>
       <ServerView
         bind:engine={settings.engine}
-        bind:form={settings.server}
+        bind:form={settings.servers[settings.modality]}
+        bind:modality={settings.modality}
+        running={serving}
         bind:stack={settings.stack}
         connection={settings.connection}
         models={installed}
+        catalog={modelList.items}
+        onmodel={pickModel}
         {log}
         visible={view === "server"}
         manageable={where !== null}

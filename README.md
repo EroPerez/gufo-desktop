@@ -12,7 +12,7 @@ y Servidor cambia entre ellos, y cada uno tiene su propia tarea en curso, así q
 una descarga en uno no bloquea al otro.
 
 Todo corre en este equipo o en el remoto por SSH, según la conexión elegida. El
-equipo remoto debe ser Linux. Por URL solo hay chat.
+equipo remoto debe ser Linux. Por URL no se gestiona el motor: hay chat y multimedia.
 
 | Vista | Qué hace |
 |---|---|
@@ -32,10 +32,41 @@ equipo remoto debe ser Linux. Por URL solo hay chat.
 - `strix-serve keys`, `share` y `unshare` no están en la app a propósito:
   imprimen secretos o publican el servidor en Internet.
 
+## Audio, imagen, video y más
+
+Cada modalidad es un `gufo serve <modalidad>` aparte, que carga un modelo. En
+**Servidor** se elige la modalidad y se arranca; cada una usa su propio puerto,
+así que pueden convivir si la memoria da. La pantalla correspondiente queda
+apuntando a ese puerto.
+
+| Vista | Tareas | Modalidad de gufo |
+|---|---|---|
+| Audio | Transcribir un archivo | `asr` |
+| Audio | Texto a voz, con voces del modelo, descripción de voz o clonación | `tts` |
+| Audio | Música y efectos de sonido | `audio-generation` |
+| Imagen | Generar y editar (con máscara) | `image` |
+| Imagen y Video | Ampliar e interpolar | `frame-postprocess` |
+| Video | Generar, con primer y último fotograma | `video` |
+| Otras | Embeddings, reranking, decisiones, objetos 3D | `embedding`, `rerank`, `decision`, `object-generation` |
+
+- La modalidad se deduce del modelo (por su extensión en el catálogo o, si es
+  una carpeta, por su nombre) al escribirlo en Servidor o al pulsar «Usar» en
+  Modelos. Si no se reconoce, se elige a mano.
+- Si el servidor lo arrancó otro (por ejemplo una instancia de strix-serve en
+  8081), escribe su puerto en la propia pantalla. Vacío usa el de la conexión.
+- Los resultados se guardan en la carpeta de Descargas, sin sobrescribir nada.
+- `audio-generation`, `frame-postprocess` y `object-generation` son
+  experimentales en gufo y sus campos pueden cambiar.
+- No están el audio en vivo (micrófono, `/v1/realtime`), la voz en streaming ni
+  los adaptadores LoRA por petición.
+- En Linux, escuchar y ver resultados necesita GStreamer; el video MP4, además,
+  `gstreamer1.0-libav` (lo declara el paquete `.deb`; en `.rpm` instálalo aparte).
+  Sin él, el archivo se guarda igual.
+
 ## Menús y versión
 
-La barra de menús lleva a cada función (Chat, Modelos, Extensiones, Servidor,
-Conexión, Ajustes) y ejecuta las acciones habituales. `Ctrl/Cmd+1…5` cambian de
+La barra de menús lleva a cada función (Chat, Multimedia, Modelos, Extensiones,
+Servidor, Conexión, Ajustes) y ejecuta las acciones habituales. `Ctrl/Cmd+1…9` cambian de
 vista, `Ctrl/Cmd+N` abre un chat y `Ctrl/Cmd+,` los ajustes. La versión aparece
 arriba en la barra lateral y en Ayuda → Acerca de.
 
@@ -74,4 +105,4 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 - Editar desde la app los ficheros de configuración de strix-serve.
 - Guardar las conversaciones y mostrar Markdown.
-- Voz, imagen y video.
+- Audio en vivo y voz en streaming.

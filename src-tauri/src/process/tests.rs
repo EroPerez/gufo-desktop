@@ -9,6 +9,7 @@ fn invocation(argv: &[String]) -> Invocation {
 
 fn config(extra_args: &str) -> LaunchConfig {
     LaunchConfig {
+        modality: "llm".into(),
         program: "gufo".into(),
         model: "qwen".into(),
         served_name: String::new(),
@@ -161,4 +162,14 @@ fn the_remote_home_is_left_to_the_remote_shell() {
         .pop()
         .unwrap();
     assert!(line.ends_with(r#""$HOME"/'bin/x' '~/y'"#), "{line}");
+}
+
+#[test]
+fn serves_other_modalities() {
+    let mut launch = config("");
+    launch.modality = "tts".into();
+    let argv = serve_arguments(&launch).unwrap();
+    assert_eq!(argv[6..], ["tts", "--model", "qwen"]);
+    launch.modality = "--help".into();
+    assert!(serve_arguments(&launch).is_err());
 }

@@ -44,6 +44,7 @@ export function chat(
 export type Target = { mode: "local" } | { mode: "ssh"; destination: string; sshPort: number | null };
 
 export interface LaunchConfig {
+  modality: string;
   program: string;
   model: string;
   servedName: string;
@@ -63,8 +64,37 @@ export interface LogBatch {
 
 export const startServer = (target: Target, config: LaunchConfig) =>
   invoke<void>("start_server", { target, config });
-export const stopServer = () => invoke<void>("stop_server");
-export const serverLogs = (after: number) => invoke<LogBatch>("server_logs", { after });
+export const stopServer = (modality: string) => invoke<void>("stop_server", { modality });
+export const serverLogs = (modality: string, after: number) =>
+  invoke<LogBatch>("server_logs", { modality, after });
+export const runningServers = () => invoke<string[]>("running_servers");
+
+export interface Upload {
+  field: string;
+  name: string;
+  mime: string;
+  /** Base64. */
+  data: string;
+}
+
+export interface ApiRequest {
+  method: "GET" | "POST" | "DELETE";
+  path: string;
+  json?: unknown;
+  fields?: [string, string][];
+  files?: Upload[];
+}
+
+export interface ApiResponse {
+  contentType: string;
+  /** Base64. */
+  body: string;
+}
+
+/** Calls the connected server, or the one of `profile`. `cancelChat(id)` stops it. */
+export const apiRequest = (id: number, profile: Profile | null, request: ApiRequest) =>
+  invoke<ApiResponse>("api_request", { id, profile, request });
+export const saveFile = (name: string, data: string) => invoke<string>("save_file", { name, data });
 
 export interface ChatOptions {
   temperature: number | null;

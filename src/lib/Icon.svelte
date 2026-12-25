@@ -11,6 +11,10 @@
     send: "M12 19V5M6 11l6-6 6 6",
     stop: "M7 7h10v10H7z",
     play: "M8 5v14l11-7z",
+    audio: "M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4",
+    image: "M4 5h16v14H4zM4 16l5-5 5 5 3-3 3 3M15 9h.01",
+    video: "M3 6h12v12H3zM15 10l6-3v10l-6-3",
+    tools: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
     copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   };
   let { name }: { name: keyof typeof paths } = $props();

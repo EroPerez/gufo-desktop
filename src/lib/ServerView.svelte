@@ -1,18 +1,24 @@
 <script lang="ts">
   import type { Action, EngineKind } from "./api";
+  import type { CatalogModel } from "./catalog";
   import EngineSwitch from "./EngineSwitch.svelte";
   import Icon from "./Icon.svelte";
   import type { ServerLog } from "./log";
   import LogPane from "./LogPane.svelte";
-  import type { Settings } from "./settings";
+  import type { ServerForm, Settings } from "./settings";
+  import { modalities, modalityNames, modalityOfModel, type Modality } from "./studio";
   import StackPanel from "./StackPanel.svelte";
 
   let {
     engine = $bindable(),
     form = $bindable(),
+    modality = $bindable(),
+    running,
     stack = $bindable(),
     connection,
     models,
+    catalog,
+    onmodel,
     log,
     visible,
     manageable,
@@ -25,10 +31,14 @@
     onask,
   }: {
     engine: EngineKind;
-    form: Settings["server"];
+    form: ServerForm;
+    modality: Modality;
+    running: string[];
     stack: Settings["stack"];
     connection: Settings["connection"];
     models: string[];
+    catalog: CatalogModel[];
+    onmodel: (model: string, previous: string) => void;
     log: ServerLog;
     visible: boolean;
     manageable: boolean;
@@ -41,6 +51,10 @@
     onask: (message: string, confirm: string) => Promise<boolean>;
   } = $props();
 
+  /** The model before it was edited, to restore if the edit belongs elsewhere. */
+  let previous = "";
+  const detected = $derived(modalityOfModel(form.model, catalog));
+
   function submit(event: SubmitEvent) {
     event.preventDefault();
     onstart();
@@ -50,7 +64,7 @@
 <div class="page wide">
   <div class="title">
     <h2>Servidor</h2>
-    <EngineSwitch bind:engine running={{ gufo: log.running }} />
+    <EngineSwitch bind:engine running={{ gufo: running.length > 0 }} />
   </div>
   <p class="lead">
     {#if connection.mode === "url"}
@@ -66,11 +80,22 @@
 
   {#if engine === "gufo"}
     <form class="card" onsubmit={submit}>
+      <label class="modality">
+        Modalidad
+        <select bind:value={modality}>
+          {#each modalities as item}
+            <option value={item}>{modalityNames[item]}{running.includes(item) ? " · en marcha" : ""}</option>
+          {/each}
+        </select>
+      </label>
       <fieldset disabled={log.running || busy || !manageable}>
         <label>
           Modelo
-          <input required placeholder="qwen4-35b-a3b-q4" spellcheck="false" list="installed-models" bind:value={form.model} />
+          <input required placeholder={modality === "llm" ? "qwen4-35b-a3b-q4" : "id o carpeta del modelo"} spellcheck="false" list="installed-models" bind:value={form.model} onfocus={() => (previous = form.model)} onchange={() => onmodel(form.model, previous)} />
         </label>
+        {#if detected && detected !== modality}
+          <p class="error" role="alert">Este modelo es de «{modalityNames[detected]}», no de «{modalityNames[modality]}».</p>
+        {/if}
         <datalist id="installed-models">
           {#each models as id}<option value={id}></option>{/each}
         </datalist>
@@ -81,8 +106,10 @@
         <details>
           <summary>Opciones avanzadas</summary>
           <div class="row">
+            {#if modality === "llm"}
             <label>Contexto <input placeholder="automático" bind:value={form.context} /></label>
             <label>Sesiones <input type="number" min="1" placeholder="automático" bind:value={form.sessions} /></label>
+            {/if}
             <label>
               Nivel de log
               <select bind:value={form.logLevel}>
@@ -93,7 +120,7 @@
               </select>
             </label>
           </div>
-          <label><span>Más opciones de <code>serve llm</code></span> <input placeholder="--speculative off" spellcheck="false" bind:value={form.extraArgs} /></label>
+          <label><span>Más opciones de <code>serve {modality}</code></span> <input placeholder={modality === "llm" ? "--speculative off" : ""} spellcheck="false" bind:value={form.extraArgs} /></label>
         </details>
       </fieldset>
 

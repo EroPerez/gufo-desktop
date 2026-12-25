@@ -51,12 +51,14 @@ pub enum Target {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchConfig {
+    /// Which `gufo serve <modality>` to run.
+    pub modality: String,
     /// `gufo`, a full path to it, or a script that runs it in a container.
     pub program: String,
     pub model: String,
     pub served_name: String,
     pub port: u16,
-    /// More `gufo serve llm` options, as typed.
+    /// More options of the modality, as typed.
     pub extra_args: String,
     /// Empty keeps gufo's default.
     pub models_dir: String,
@@ -354,17 +356,36 @@ async fn kill(child: &mut Child) {
     let _ = child.kill().await;
 }
 
+/// What `gufo serve` accepts.
+const MODALITIES: &[&str] = &[
+    "llm",
+    "embedding",
+    "asr",
+    "tts",
+    "image",
+    "video",
+    "decision",
+    "rerank",
+    "audio-generation",
+    "frame-postprocess",
+    "object-generation",
+];
+
 pub fn serve_arguments(config: &LaunchConfig) -> Result<Vec<String>, String> {
     let program = config.program.trim();
     let model = config.model.trim();
     if program.is_empty() || model.is_empty() {
         return Err("Indica el ejecutable de gufo y el modelo".into());
     }
+    let modality = config.modality.as_str();
+    if !MODALITIES.contains(&modality) {
+        return Err(format!("gufo no tiene la modalidad «{modality}»"));
+    }
     let mut argv: Vec<String> = [program, "serve", "--host", "127.0.0.1", "--port"]
         .map(String::from)
         .into();
     argv.push(config.port.to_string());
-    argv.extend(["llm".into(), "--model".into(), model.into()]);
+    argv.extend([modality.into(), "--model".into(), model.into()]);
     let name = config.served_name.trim();
     if !name.is_empty() {
         argv.extend(["--served-model-name".into(), name.into()]);

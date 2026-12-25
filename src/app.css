@@ -145,3 +145,16 @@ label.check { flex-direction: row; align-items: center; font-weight: 450; }
 .activity .logs { margin: 0; flex: 1 1 0 !important; }
 dialog { width: min(420px, 90vw); color: var(--text); }
 dialog::backdrop { background: rgb(0 0 0 / 40%); }
+figure.card { margin: 0 0 16px; }
+figure img, figure video { display: block; max-width: 100%; margin: 0 auto; border-radius: 10px; }
+figure audio { width: 100%; }
+figcaption { justify-content: space-between !important; overflow-wrap: anywhere; }
+input[type="file"] { padding: 6px 8px; }
+textarea { resize: vertical; }
+pre.result { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+ol.card { padding-left: 40px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; }
+th { text-align: left; font-weight: 450; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+td, th { padding: 4px 10px; border-bottom: 1px solid var(--line); }
+.modality { margin-bottom: 14px; }

@@ -3,6 +3,7 @@
   import { isInstalled, size, type CatalogModel } from "./catalog";
   import EngineSwitch from "./EngineSwitch.svelte";
   import type { Listing } from "./listing";
+  import { modalityNames, modalityOfModel } from "./studio";
 
   let {
     engine = $bindable(),
@@ -60,6 +61,7 @@
 
   <ul class="cards">
     {#each shown as model (model.id)}
+      {const modality = $derived(modalityOfModel(model.id, listing.items))}
       <li class="card">
         <div class="head">
           <strong>{model.id}</strong>
@@ -76,7 +78,7 @@
           </span>
         </div>
         <p>{model.description}</p>
-        <p class="hint">{[size(model.bytes), model.license, model.extension].filter(Boolean).join(" · ")}</p>
+        <p class="hint">{[modality && modalityNames[modality], size(model.bytes), model.license, model.extension].filter(Boolean).join(" · ")}</p>
         <div class="actions">
           {#if model.status === "extension not installed"}
             <button type="button" onclick={() => onextension(model.extension)} disabled={busy}>Instalar extensión</button>

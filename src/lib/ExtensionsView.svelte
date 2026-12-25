@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modalityNames, modalityOfExtension } from "./studio";
   import type { Action, EngineKind } from "./api";
   import { isUnreviewed, type Extension } from "./catalog";
   import EngineSwitch from "./EngineSwitch.svelte";
@@ -64,6 +65,7 @@
 
   <ul class="cards">
     {#each shown as extension (extension.name)}
+      {const modality = $derived(modalityOfExtension(extension.name))}
       <li class="card">
         <div class="head">
           <strong>{extension.name}</strong>
@@ -79,7 +81,7 @@
         </div>
         <p>{extension.description}</p>
         <p class="hint">
-          {[extension.version || extension.newest, extension.newest && extension.version && extension.newest !== extension.version ? `registro: ${extension.newest}` : "", extension.reason].filter(Boolean).join(" · ")}
+          {[modality && modalityNames[modality], extension.version || extension.newest, extension.newest && extension.version && extension.newest !== extension.version ? `registro: ${extension.newest}` : "", extension.reason].filter(Boolean).join(" · ")}
         </p>
         <div class="actions">
           {#if extension.installed}
