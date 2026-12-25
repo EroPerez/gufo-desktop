@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    actionLogs, cancelAction, connect, disconnect, getStatus, list, runAction, serverLogs,
+    actionLogs, cancelAction, cancelChat, connect, disconnect, getStatus, list, runAction, serverLogs,
     startServer, stopServer, type Action, type EngineKind, type Model, type Profile, type Status,
   } from "./lib/api";
   import { isInstalled, isUnreviewed, parseExtensions, parseModels, type CatalogModel, type Extension } from "./lib/catalog";
@@ -18,7 +18,9 @@
   import ServerView from "./lib/ServerView.svelte";
   import { backend, loadSettings, saveSettings, serveArguments, target } from "./lib/settings";
   import SettingsView from "./lib/SettingsView.svelte";
-  import { onMount, untrack } from "svelte";
+  import { getVersion } from "@tauri-apps/api/app";
+  import { listen } from "@tauri-apps/api/event";
+  import { onMount, tick, untrack } from "svelte";
 
   type View = "chat" | "models" | "extensions" | "server" | "connection" | "settings";
   const kinds: EngineKind[] = ["gufo", "strix"];
@@ -43,6 +45,7 @@
   let modelLists = $state<Record<string, Listing<CatalogModel>>>({});
   let extensionLists = $state<Record<string, Listing<Extension>>>({});
   let question = $state<{ message: string; confirm: string; answer: (yes: boolean) => void } | null>(null);
+  let version = $state("");
   /** Changes on every connect and disconnect, to discard late status answers. */
   let generation = 0;
 
@@ -238,6 +241,91 @@
     };
   });
 
+  function newChat() {
+    if (activeId !== null) return;
+    turns = [];
+    view = "chat";
+  }
+
+  function show(next: View, engine?: EngineKind) {
+    if (engine) settings.engine = engine;
+    view = next;
+  }
+
+  /** Runs a command picked in a menu, showing why if it cannot. */
+  function manage(kind: EngineKind, action: Action, title: string) {
+    if (where) run(kind, action, title);
+    else view = "connection";
+  }
+
+  const stackCommand = (command: "status" | "ps" | "metrics" | "profiles" | "update", title: string) => () =>
+    manage("strix", { type: "stack", command }, title);
+
+  /** The items of the menu bar, by the id the backend sends. */
+  const menu: Record<string, () => void> = {
+    "chat.new": newChat,
+    "chat.stop": () => activeId !== null && cancelChat(activeId),
+    "view.chat": () => show("chat"),
+    "view.models": () => show("models"),
+    "view.extensions": () => show("extensions"),
+    "view.server": () => show("server"),
+    "view.connection": () => show("connection"),
+    "view.settings": () => show("settings"),
+    "models.gufo": () => show("models", "gufo"),
+    "models.strix": () => show("models", "strix"),
+    "models.reload": () => {
+      show("models");
+      loadModels();
+    },
+    "models.update": () => manage(settings.engine, { type: "modelUpdate" }, "Actualizando modelos"),
+    "extensions.install": async () => {
+      show("extensions");
+      await tick();
+      document.getElementById("extension-source")?.focus();
+    },
+    "extensions.reload": () => {
+      show("extensions");
+      loadExtensions();
+    },
+    "extensions.update": () => manage(settings.engine, { type: "extensionUpdate" }, "Actualizando extensiones"),
+    "server.start": () => {
+      show("server", "gufo");
+      if (!log.running && !serverBusy) onstart();
+    },
+    "server.stop": () => {
+      show("server", "gufo");
+      if (log.running) onstop();
+    },
+    "stack.panel": () => show("server", "strix"),
+    "stack.down": () => manage("strix", { type: "down" }, "Deteniendo el stack"),
+    "stack.status": stackCommand("status", "Estado del stack"),
+    "stack.ps": stackCommand("ps", "Modelos levantados"),
+    "stack.metrics": stackCommand("metrics", "Métricas"),
+    "stack.profiles": stackCommand("profiles", "Perfiles"),
+    "stack.update": stackCommand("update", "Actualizando Gufo"),
+    "stack.logs": () =>
+      manage("strix", { type: "stackLogs", name: settings.stack.logs }, `Logs de ${settings.stack.logs || "gufo"}`),
+    "diagnose.gufo": () => manage("gufo", { type: "diagnose" }, "Diagnóstico"),
+    "diagnose.strix": () => manage("strix", { type: "diagnose" }, "Doctor"),
+    "connection.connect": () => {
+      show("connection");
+      onconnect();
+    },
+    "connection.disconnect": ondisconnect,
+    "theme.system": () => (settings.theme = "system"),
+    "theme.light": () => (settings.theme = "light"),
+    "theme.dark": () => (settings.theme = "dark"),
+  };
+
+  onMount(() => {
+    getVersion().then((found) => (version = found));
+    const listening = listen<string>("menu", ({ payload }) => {
+      // A question on screen is answered first.
+      if (!question) menu[payload]?.();
+    });
+    return () => listening.then((unlisten) => unlisten());
+  });
+
   const nav = [
     ["chat", "Chat", "chat"],
     ["models", "Modelos", "box"],
@@ -250,8 +338,8 @@
 
 <div class="layout">
   <nav>
-    <div class="brand"><img src={mark} alt="" width="28" height="28" /> gufo <span class="badge">beta</span></div>
-    <button class="item" onclick={() => { turns = []; view = "chat"; }} disabled={activeId !== null}>
+    <div class="brand"><img src={mark} alt="" width="28" height="28" /> gufo {#if version}<span class="badge" title="Versión">v{version}</span>{/if}</div>
+    <button class="item" onclick={newChat} disabled={activeId !== null}>
       <Icon name="compose" /> Nuevo chat
     </button>
     {#each nav as [id, text, icon]}

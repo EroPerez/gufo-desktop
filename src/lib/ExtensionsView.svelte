@@ -46,7 +46,7 @@
   <p class="lead">Añaden modelos a gufo. Son código nativo: instala solo las de autores en quienes confíes.</p>
 
   <form class="filters" onsubmit={submit}>
-    <input placeholder="nombre, carpeta o URL@revisión" aria-label="Extensión a instalar" spellcheck="false" bind:value={source} />
+    <input id="extension-source" placeholder="nombre, carpeta o URL@revisión" aria-label="Extensión a instalar" spellcheck="false" bind:value={source} />
     <button type="submit" class="primary" disabled={busy || !source.trim()}>Instalar</button>
   </form>
   {#if isUnreviewed(source.trim()) && source.trim()}

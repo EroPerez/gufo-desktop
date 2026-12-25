@@ -32,6 +32,13 @@ equipo remoto debe ser Linux. Por URL solo hay chat.
 - `strix-serve keys`, `share` y `unshare` no están en la app a propósito:
   imprimen secretos o publican el servidor en Internet.
 
+## Menús y versión
+
+La barra de menús lleva a cada función (Chat, Modelos, Extensiones, Servidor,
+Conexión, Ajustes) y ejecuta las acciones habituales. `Ctrl/Cmd+1…5` cambian de
+vista, `Ctrl/Cmd+N` abre un chat y `Ctrl/Cmd+,` los ajustes. La versión aparece
+arriba en la barra lateral y en Ayuda → Acerca de.
+
 ## Conexión
 
 | Modo | Cuándo | Qué hace |
