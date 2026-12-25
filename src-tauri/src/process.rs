@@ -11,6 +11,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{oneshot, watch};
 
+use crate::container::Runtime;
 use crate::tunnel::check_destination;
 
 const LOG_LINES: usize = 2000;
@@ -51,6 +52,11 @@ pub enum Target {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchConfig {
+    /// How `gufo` runs, and the image when it runs in a container.
+    #[serde(default)]
+    pub runtime: Runtime,
+    #[serde(default)]
+    pub image: String,
     /// Which `gufo serve <modality>` to run.
     pub modality: String,
     /// `gufo`, a full path to it, or a script that runs it in a container.
@@ -184,12 +190,23 @@ async fn output_of(mut command: Command) -> Result<String, String> {
 }
 
 impl Process {
-    pub fn start(target: &Target, invocation: &Invocation) -> Result<Self, String> {
+    /// `cleanup` runs once the process has ended, however it did.
+    pub fn start(
+        target: &Target,
+        invocation: &Invocation,
+        cleanup: Option<Invocation>,
+    ) -> Result<Self, String> {
         let (command, remote) = invocation.command(target)?;
-        Self::spawn(command, remote, invocation.shown())
+        let cleanup = cleanup.map(|c| c.command(target)).transpose()?;
+        Self::spawn(command, remote, invocation.shown(), cleanup.map(|c| c.0))
     }
 
-    fn spawn(mut command: Command, remote: bool, first_line: String) -> Result<Self, String> {
+    fn spawn(
+        mut command: Command,
+        remote: bool,
+        first_line: String,
+        cleanup: Option<Command>,
+    ) -> Result<Self, String> {
         command
             .env("NO_COLOR", "1")
             .stdout(Stdio::piped())
@@ -226,6 +243,10 @@ impl Process {
         let shared = log.clone();
         tokio::spawn(async move {
             let (exit, ok) = supervise(child, stdin, remote, stop_requested).await;
+            if let Some(cleanup) = cleanup {
+                // Fails when there is nothing left to clean, which is fine.
+                let _ = output_of(cleanup).await;
+            }
             // A grandchild may keep a pipe open: don't wait for it forever.
             for reader in readers {
                 let _ = tokio::time::timeout(Duration::from_secs(1), reader).await;
@@ -423,7 +444,7 @@ fn sh_quote(argument: &str) -> String {
     format!("'{}'", argument.replace('\'', r"'\''"))
 }
 
-fn sh_quote_if_needed(argument: &str) -> String {
+pub fn sh_quote_if_needed(argument: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "-_./=:".contains(c);
     if !argument.is_empty() && argument.chars().all(plain) {
         argument.into()

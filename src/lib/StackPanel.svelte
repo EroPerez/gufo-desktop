@@ -9,12 +9,14 @@
     busy,
     onrun,
     onask,
+    onupdate,
   }: {
     form: Settings["stack"];
     models: string[];
     busy: boolean;
     onrun: (action: Action, title: string) => void;
     onask: (message: string, confirm: string) => Promise<boolean>;
+    onupdate: () => void;
   } = $props();
 
   const modalities = ["llm", "asr", "tts", "embedding", "rerank", "image", "video", "decision", "audio-generation", "frame-postprocess", "object-generation"];
@@ -39,7 +41,7 @@
     onrun({ type: "switch", setting, on }, `${label}: ${on ? "encendiendo" : "apagando"}`);
   }
 
-  const stackCommand = (command: "status" | "ps" | "metrics" | "profiles" | "update", title: string) =>
+  const stackCommand = (command: "status" | "ps" | "metrics" | "profiles", title: string) =>
     onrun({ type: "stack", command }, title);
 </script>
 
@@ -74,7 +76,7 @@
     <button type="button" onclick={() => stackCommand("metrics", "Métricas")} disabled={busy}>Métricas</button>
     <button type="button" onclick={() => onrun({ type: "diagnose" }, "Doctor")} disabled={busy}>Doctor</button>
     <button type="button" onclick={() => stackCommand("profiles", "Perfiles")} disabled={busy}>Perfiles</button>
-    <button type="button" onclick={() => stackCommand("update", "Actualizando Gufo")} disabled={busy}>Actualizar Gufo</button>
+    <button type="button" onclick={onupdate} disabled={busy}>Actualizar Gufo</button>
   </div>
   <div class="row end">
     <label>Servicio <input placeholder="gufo, litellm, webui…" spellcheck="false" bind:value={form.logs} /></label>

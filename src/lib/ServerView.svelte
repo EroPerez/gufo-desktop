@@ -29,6 +29,7 @@
     onstop,
     onrun,
     onask,
+    onupdate,
   }: {
     engine: EngineKind;
     form: ServerForm;
@@ -49,6 +50,7 @@
     onstop: () => void;
     onrun: (action: Action, title: string) => void;
     onask: (message: string, confirm: string) => Promise<boolean>;
+    onupdate: () => void;
   } = $props();
 
   /** The model before it was edited, to restore if the edit belongs elsewhere. */
@@ -135,6 +137,6 @@
     </form>
     <LogPane {log} {visible} />
   {:else}
-    <StackPanel bind:form={stack} {models} busy={jobBusy || !manageable} {onrun} {onask} />
+    <StackPanel bind:form={stack} {models} busy={jobBusy || !manageable} {onrun} {onask} {onupdate} />
   {/if}
 </div>

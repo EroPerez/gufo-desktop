@@ -32,6 +32,30 @@ equipo remoto debe ser Linux. Por URL no se gestiona el motor: hay chat y multim
 - `strix-serve keys`, `share` y `unshare` no están en la app a propósito:
   imprimen secretos o publican el servidor en Internet.
 
+## Podman, Docker y actualizaciones
+
+En modo local (solo Linux), «Ajustes → gufo → Ejecutar con» elige el `gufo`
+instalado o su imagen oficial con **Podman** o **Docker**. Con contenedores, la
+app usa tus carpetas de modelos y extensiones, pasa la GPU y la NPU, publica el
+servidor solo en `127.0.0.1` y borra el contenedor al pararlo. Las rutas
+absolutas que escribas (un `.gguf`, la carpeta de una extensión) se montan en
+modo lectura. Con Docker, tu usuario debe estar en el grupo `docker`.
+
+**strix-serve** elige su propio motor (`strix-serve runtime`), que se cambia
+desde «Ajustes». Docker requiere una versión de strix-serve que lo admita.
+
+**Actualizar gufo** hace, según el caso:
+
+| Cómo está gufo | Qué se ejecuta |
+| --- | --- |
+| Contenedor | `pull` de la imagen y `gufo extension update` |
+| strix-serve | `strix-serve update` |
+| Paquete Debian | `apt-get install --only-upgrade gufo` (pide contraseña) |
+| Nix | `nix profile upgrade --all` |
+| AUR, archivo o compilado | No se actualiza solo: indica qué hacer |
+
+No actualiza strix-serve ni la propia app.
+
 ## Audio, imagen, video y más
 
 Cada modalidad es un `gufo serve <modalidad>` aparte, que carga un modelo. En
