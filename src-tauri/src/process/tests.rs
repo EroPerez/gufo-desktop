@@ -9,6 +9,8 @@ fn invocation(argv: &[String]) -> Invocation {
 
 fn config(extra_args: &str) -> LaunchConfig {
     LaunchConfig {
+        runtime: Default::default(),
+        image: String::new(),
         modality: "llm".into(),
         program: "gufo".into(),
         model: "qwen".into(),
@@ -52,7 +54,7 @@ mod unix {
     fn shell(script: &str) -> Process {
         let mut command = Command::new("sh");
         command.args(["-c", script]).stdin(Stdio::null());
-        Process::spawn(command, false, "$ test".into()).unwrap()
+        Process::spawn(command, false, "$ test".into(), None).unwrap()
     }
 
     async fn wait_until_exited(process: &Process) -> LogBatch {
@@ -74,6 +76,19 @@ mod unix {
         assert!(batch.lines.contains(&"err".to_string()));
         assert!(batch.exit.unwrap().contains("error"));
         assert!(process.logs(batch.next).lines.is_empty());
+    }
+
+    #[tokio::test]
+    async fn runs_the_cleanup_once_the_process_ends() {
+        let mark = std::env::temp_dir().join(format!("gufo-cleanup-{}", std::process::id()));
+        let mut command = Command::new("sh");
+        command.args(["-c", "sleep 60"]).stdin(Stdio::null());
+        let mut cleanup = Command::new("touch");
+        cleanup.arg(&mark);
+        let mut process = Process::spawn(command, false, "$ test".into(), Some(cleanup)).unwrap();
+        process.request_stop().await;
+        assert!(mark.exists());
+        std::fs::remove_file(mark).unwrap();
     }
 
     #[tokio::test]
@@ -102,7 +117,7 @@ mod unix {
             .unwrap();
         let mut command = Command::new("sh");
         command.args(["-c", &remote]).stdin(Stdio::piped());
-        let mut process = Process::spawn(command, true, "$ test".into()).unwrap();
+        let mut process = Process::spawn(command, true, "$ test".into(), None).unwrap();
         for _ in 0..200 {
             if process.logs(0).lines.len() > 1 {
                 break;
@@ -123,7 +138,7 @@ mod unix {
             .unwrap();
         let mut command = Command::new("sh");
         command.args(["-c", &remote]).stdin(Stdio::piped());
-        let process = Process::spawn(command, true, "$ test".into()).unwrap();
+        let process = Process::spawn(command, true, "$ test".into(), None).unwrap();
         assert!(
             wait_until_exited(&process)
                 .await

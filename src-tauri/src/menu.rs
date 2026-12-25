@@ -95,6 +95,7 @@ const SETTINGS: &[Entry] = &[
     ("theme.dark", "Tema oscuro", None),
     SEPARATOR,
     ("diagnose.gufo", "Diagnóstico de gufo", None),
+    ("update.gufo", "Actualizar gufo", None),
 ];
 
 fn submenu(app: &AppHandle, title: &str, entries: &[Entry]) -> tauri::Result<Submenu<Wry>> {

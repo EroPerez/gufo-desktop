@@ -106,9 +106,9 @@
     serverError = "";
     const { connection, modality } = settings;
     const server = settings.servers[modality];
-    const { program, modelsDir, extensionsDir } = settings.engines.gufo;
+    const { program, modelsDir, extensionsDir, runtime, image } = backend(settings, "gufo");
     try {
-      const config = { ...server, modality, program, modelsDir, extensionsDir, extraArgs: serveArguments(modality, server) };
+      const config = { ...server, modality, program, modelsDir, extensionsDir, runtime, image, extraArgs: serveArguments(modality, server) };
       await startServer(where, config);
       logs[modality] = { ...(logs[modality] ?? emptyLog), running: true, exit: null };
       serving = [...new Set([...serving, modality])];
@@ -169,6 +169,17 @@
       if (!jobs[kind].log.running) jobs[kind] = { title, type: action.type, log: { ...emptyLog, lines, exit: "No se pudo ejecutar" }, open: true };
       else jobs[kind].open = true;
     }
+  }
+
+  async function update(kind: EngineKind) {
+    const how = kind === "strix"
+      ? "Se descargará la última imagen, se recompilarán las extensiones y se reiniciarán las instancias."
+      : backend(settings, kind).runtime === "native"
+        ? "Se usará el gestor de paquetes con el que se instaló; puede pedir tu contraseña."
+        : "Se descargará la imagen y se recompilarán las extensiones. Reinicia después los servidores en marcha.";
+    if (!(await ask(`¿Actualizar Gufo? ${how}`, "Actualizar"))) return;
+    const action: Action = kind === "strix" ? { type: "stack", command: "update" } : { type: "update" };
+    manage(kind, action, "Actualizando Gufo");
   }
 
   async function installExtension(source: string) {
@@ -345,7 +356,8 @@
     "stack.ps": stackCommand("ps", "Modelos levantados"),
     "stack.metrics": stackCommand("metrics", "Métricas"),
     "stack.profiles": stackCommand("profiles", "Perfiles"),
-    "stack.update": stackCommand("update", "Actualizando Gufo"),
+    "stack.update": () => update("strix"),
+    "update.gufo": () => update("gufo"),
     "stack.logs": () =>
       manage("strix", { type: "stackLogs", name: settings.stack.logs }, `Logs de ${settings.stack.logs || "gufo"}`),
     "diagnose.gufo": () => manage("gufo", { type: "diagnose" }, "Diagnóstico"),
@@ -482,6 +494,7 @@
         {onstop}
         onrun={(action, title) => run("strix", action, title)}
         onask={ask}
+          onupdate={() => update("strix")}
       />
     </div>
     <div class="view" hidden={view !== "connection"}>
@@ -490,6 +503,9 @@
     <div class="view" hidden={view !== "settings"}>
       <SettingsView
         bind:settings
+        {where}
+        onupdate={update}
+        onruntime={(runtime) => manage("strix", { type: "runtime", runtime }, `strix-serve con ${runtime}`)}
         busy={where === null || jobs.gufo.log.running || jobs.strix.log.running}
         ondiagnose={(kind) => run(kind, { type: "diagnose" }, kind === "gufo" ? "Diagnóstico" : "Doctor")}
       />

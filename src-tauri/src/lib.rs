@@ -1,4 +1,5 @@
 mod connection;
+mod container;
 mod engine;
 mod files;
 mod gufo;
@@ -15,6 +16,7 @@ use tauri::{AppHandle, Manager, RunEvent, State};
 use tokio::sync::oneshot;
 
 use connection::Profile;
+use container::{Container, Host, Runtime};
 use engine::{Action, Backend, Kind, Listing};
 use gufo::{ApiRequest, ApiResponse, ChatEvent, ChatOptions, Message, Server, Status};
 use process::{Invocation, LaunchConfig, LogBatch, Process, Target};
@@ -183,6 +185,30 @@ fn cancel_chat(app: State<'_, App>, id: u64) {
     }
 }
 
+/// Containers are only run on this machine.
+fn check_local(target: &Target, runtime: Runtime) -> Result<(), String> {
+    if runtime != Runtime::Native && !matches!(target, Target::Local) {
+        return Err("Podman y Docker solo se usan en este equipo".into());
+    }
+    Ok(())
+}
+
+/// Before a container starts: its folders, which Docker would otherwise create
+/// as root, and no leftover with its name.
+async fn prepare(
+    target: &Target,
+    folders: Option<[String; 2]>,
+    leftover: Option<&Invocation>,
+) -> Result<(), String> {
+    for folder in folders.into_iter().flatten() {
+        std::fs::create_dir_all(&folder).map_err(|e| format!("No se pudo crear {folder}: {e}"))?;
+    }
+    if let Some(leftover) = leftover {
+        let _ = process::query(target, leftover).await;
+    }
+    Ok(())
+}
+
 /// Stops a process without holding its lock, so that its logs keep flowing.
 async fn finish(stopped: Option<impl Future<Output = ()>>) {
     if let Some(stopped) = stopped {
@@ -196,9 +222,32 @@ async fn start_server(
     target: Target,
     config: LaunchConfig,
 ) -> Result<(), String> {
-    let invocation = Invocation {
-        argv: process::serve_arguments(&config)?,
-        env: engine::environment(&config.models_dir, &config.extensions_dir),
+    check_local(&target, config.runtime)?;
+    let mut argv = process::serve_arguments(&config)?;
+    let mut cleanup = None;
+    let mut mounted = None;
+    let invocation = if config.runtime == Runtime::Native {
+        Invocation {
+            argv,
+            env: engine::environment(&config.models_dir, &config.extensions_dir),
+        }
+    } else {
+        let container = Container {
+            runtime: config.runtime,
+            image: &config.image,
+            models_dir: &config.models_dir,
+            extensions_dir: &config.extensions_dir,
+        };
+        let host = Host::probe(config.runtime)?;
+        let name = format!("gufo-desktop-{}", config.modality);
+        // Inside, gufo listens on every address and Podman or Docker publishes
+        // the port on this machine only.
+        argv.remove(0);
+        argv[2] = "0.0.0.0".into();
+        argv[4] = "8080".into();
+        cleanup = Some(container.remove(&name));
+        mounted = Some(container.folders(&host));
+        container.run(&host, Some(&name), Some(config.port), &argv)?
     };
     let mut servers = app.servers.lock().await;
     if servers
@@ -207,7 +256,9 @@ async fn start_server(
     {
         return Err("Ya hay un servidor de esta modalidad en marcha".into());
     }
-    servers.insert(config.modality, Process::start(&target, &invocation)?);
+    prepare(&target, mounted, cleanup.as_ref()).await?;
+    let server = Process::start(&target, &invocation, cleanup)?;
+    servers.insert(config.modality, server);
     Ok(())
 }
 
@@ -251,6 +302,12 @@ async fn running_servers(app: State<'_, App>) -> Result<Vec<String>, String> {
 /// Models or extensions, as the JSON gufo prints.
 #[tauri::command]
 async fn list(target: Target, backend: Backend, listing: Listing) -> Result<String, String> {
+    check_local(&target, backend.runtime)?;
+    let folders = match backend.container() {
+        Some(container) => Some(container.folders(&Host::probe(backend.runtime)?)),
+        None => None,
+    };
+    prepare(&target, folders, None).await?;
     process::query(&target, &engine::listing(&backend, listing)?).await
 }
 
@@ -261,12 +318,24 @@ async fn run_action(
     backend: Backend,
     action: Action,
 ) -> Result<(), String> {
+    // strix-serve takes the runtime as an argument, over SSH too.
+    let runtime = backend.container().map_or(Runtime::Native, |c| c.runtime);
+    check_local(&target, runtime)?;
     let invocation = engine::action(&backend, &action)?;
+    let (folders, cleanup) = match backend.container() {
+        Some(container) => (
+            Some(container.folders(&Host::probe(runtime)?)),
+            Some(container.remove(engine::JOB_CONTAINER)),
+        ),
+        None => (None, None),
+    };
     let mut jobs = app.jobs.lock().await;
     if jobs.get(&backend.kind).is_some_and(Process::is_running) {
         return Err("Espera a que termine la tarea en curso o cancélala".into());
     }
-    jobs.insert(backend.kind, Process::start(&target, &invocation)?);
+    prepare(&target, folders, cleanup.as_ref()).await?;
+    let job = Process::start(&target, &invocation, cleanup)?;
+    jobs.insert(backend.kind, job);
     Ok(())
 }
 

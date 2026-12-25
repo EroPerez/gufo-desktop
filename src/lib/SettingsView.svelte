@@ -1,11 +1,53 @@
 <script lang="ts">
-  import type { Settings } from "./settings";
+  import { list, type EngineKind, type Target } from "./api";
+  import { backend, type Settings } from "./settings";
 
   let {
     settings = $bindable(),
     busy,
+    where,
     ondiagnose,
-  }: { settings: Settings; busy: boolean; ondiagnose: (kind: "gufo" | "strix") => void } = $props();
+    onupdate,
+    onruntime,
+  }: {
+    settings: Settings;
+    busy: boolean;
+    where: Target | null;
+    ondiagnose: (kind: EngineKind) => void;
+    onupdate: (kind: EngineKind) => void;
+    onruntime: (runtime: "podman" | "docker") => void;
+  } = $props();
+
+  const local = $derived(settings.connection.mode === "local");
+  const contained = $derived(local && settings.engines.gufo.runtime !== "native");
+  /** What was asked about each engine, until something that changes it. */
+  let version = $state("");
+  let engine = $state("");
+  let wanted = $state<"podman" | "docker">("docker");
+
+  async function showVersion() {
+    if (!where) return;
+    version = "Consultando…";
+    try {
+      version = (await list(where, backend(settings, "gufo"), "version")).trim();
+    } catch (cause) {
+      version = String(cause);
+    }
+  }
+
+  async function showEngine() {
+    if (!where) return;
+    engine = "Consultando…";
+    try {
+      const output = (await list(where, backend(settings, "strix"), "runtime")).trim();
+      // An older strix-serve answers with its help.
+      engine = output === "podman" || output === "docker"
+        ? `Usa ${output}`
+        : "Este strix-serve solo admite Podman: actualízalo para usar Docker";
+    } catch (cause) {
+      engine = String(cause);
+    }
+  }
 </script>
 
 <div class="page">
@@ -15,20 +57,56 @@
   <div class="card">
     <h3>gufo</h3>
     <fieldset>
-      <label>Ejecutable <input spellcheck="false" bind:value={settings.engines.gufo.program} /></label>
+      {#if local}
+        <label>
+          Ejecutar con
+          <select bind:value={settings.engines.gufo.runtime} onchange={() => (version = "")}>
+            <option value="native">gufo instalado en este equipo</option>
+            <option value="podman">Podman (imagen oficial)</option>
+            <option value="docker">Docker (imagen oficial)</option>
+          </select>
+        </label>
+      {/if}
+      {#if contained}
+        <label>Imagen <input placeholder="ghcr.io/gufo-org/toolboxes/gufo-runtime:latest" spellcheck="false" bind:value={settings.engines.gufo.image} /></label>
+        <p class="hint">Solo en Linux. La primera vez, pulsa «Actualizar gufo» para descargar la imagen.</p>
+      {:else}
+        <label>Ejecutable <input spellcheck="false" bind:value={settings.engines.gufo.program} /></label>
+      {/if}
       <label>Carpeta de modelos <input placeholder="la de gufo por defecto" spellcheck="false" bind:value={settings.engines.gufo.modelsDir} /></label>
       <label>Carpeta de extensiones <input placeholder="la de gufo por defecto" spellcheck="false" bind:value={settings.engines.gufo.extensionsDir} /></label>
       <p class="hint">Para modelos con licencia en Hugging Face, ejecuta <code>hf auth login</code> en ese equipo. La app no guarda tokens.</p>
     </fieldset>
-    <div class="actions"><button type="button" onclick={() => ondiagnose("gufo")} disabled={busy}>Diagnóstico</button></div>
+    {#if version}<p class="hint">{version}</p>{/if}
+    <div class="actions">
+      <button type="button" onclick={showVersion} disabled={where === null}>Ver versión</button>
+      <button type="button" onclick={() => ondiagnose("gufo")} disabled={busy}>Diagnóstico</button>
+      <button type="button" onclick={() => onupdate("gufo")} disabled={busy}>Actualizar gufo</button>
+    </div>
   </div>
 
   <div class="card">
     <h3>strix-serve</h3>
     <fieldset>
       <label>Ejecutable <input spellcheck="false" bind:value={settings.engines.strix.program} /></label>
+      <div class="row end">
+        <label>
+          Motor de contenedores
+          <select bind:value={wanted}>
+            <option value="podman">Podman</option>
+            <option value="docker">Docker</option>
+          </select>
+        </label>
+        <button type="button" onclick={() => { engine = ""; onruntime(wanted); }} disabled={busy}>Cambiar</button>
+      </div>
+      <p class="hint">Para cambiarlo, detén antes el stack.</p>
     </fieldset>
-    <div class="actions"><button type="button" onclick={() => ondiagnose("strix")} disabled={busy}>Doctor</button></div>
+    {#if engine}<p class="hint">{engine}</p>{/if}
+    <div class="actions">
+      <button type="button" onclick={showEngine} disabled={where === null}>Ver motor</button>
+      <button type="button" onclick={() => ondiagnose("strix")} disabled={busy}>Doctor</button>
+      <button type="button" onclick={() => onupdate("strix")} disabled={busy}>Actualizar Gufo</button>
+    </div>
   </div>
 
   <div class="card">

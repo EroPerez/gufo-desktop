@@ -43,7 +43,12 @@ export function chat(
 
 export type Target = { mode: "local" } | { mode: "ssh"; destination: string; sshPort: number | null };
 
+/** How `gufo` runs: installed, or in its image. */
+export type Runtime = "native" | "podman" | "docker";
+
 export interface LaunchConfig {
+  runtime: Runtime;
+  image: string;
   modality: string;
   program: string;
   model: string;
@@ -109,21 +114,24 @@ export interface Backend {
   program: string;
   modelsDir: string;
   extensionsDir: string;
+  runtime: Runtime;
+  image: string;
 }
 
 export type Action =
   | { type: "modelInstall" | "modelRemove" | "modelVerify"; id: string }
-  | { type: "modelUpdate" | "extensionUpdate" | "diagnose" | "down" }
+  | { type: "modelUpdate" | "extensionUpdate" | "diagnose" | "update" | "down" }
   | { type: "extensionInstall"; source: string; confirmed: boolean }
   | { type: "extensionRemove"; name: string }
   | { type: "up"; model: string; context: string; halogen: boolean; force: boolean }
   | { type: "add"; modality: string; model: string; context: string }
   | { type: "remove"; modality: string; model: string }
   | { type: "stackLogs"; name: string }
+  | { type: "runtime"; runtime: "podman" | "docker" }
   | { type: "stack"; command: "status" | "ps" | "metrics" | "update" | "profiles" }
   | { type: "switch"; setting: "chat" | "lan" | "autostart" | "litellm" | "webui" | "db"; on: boolean };
 
-export const list = (target: Target, backend: Backend, listing: "models" | "extensions") =>
+export const list = (target: Target, backend: Backend, listing: "models" | "extensions" | "version" | "runtime") =>
   invoke<string>("list", { target, backend, listing });
 export const runAction = (target: Target, backend: Backend, action: Action) =>
   invoke<void>("run_action", { target, backend, action });

@@ -1,4 +1,4 @@
-import type { Backend, EngineKind, Profile, Target } from "./api";
+import type { Backend, EngineKind, Profile, Runtime, Target } from "./api";
 import { modalities, type Modality } from "./studio";
 
 const serverForm = (port: number) => ({
@@ -34,7 +34,7 @@ const defaults = {
   ports: {} as Partial<Record<Modality, number | null>>,
   /** Both engines are configured side by side and can be used at once. */
   engines: {
-    gufo: { program: "gufo", modelsDir: "", extensionsDir: "" },
+    gufo: { program: "gufo", modelsDir: "", extensionsDir: "", runtime: "native" as Runtime, image: "" },
     strix: { program: "~/.strix-serve/bin/strix-serve" },
   },
   /** The engine whose models, extensions and server are on screen. */
@@ -91,9 +91,11 @@ export const saveSettings = (settings: Settings) => localStorage.setItem(KEY, JS
 
 export function backend(settings: Settings, kind: EngineKind): Backend {
   const { gufo, strix } = settings.engines;
+  // Containers are only run on this machine.
+  const runtime = settings.connection.mode === "local" ? gufo.runtime : "native";
   return kind === "gufo"
-    ? { kind, ...gufo }
-    : { kind, program: strix.program, modelsDir: "", extensionsDir: "" };
+    ? { kind, ...gufo, runtime }
+    : { kind, program: strix.program, modelsDir: "", extensionsDir: "", runtime: "native", image: "" };
 }
 
 /** Where commands run: the machine the connection points at, if it can be managed. */

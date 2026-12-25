@@ -3,7 +3,8 @@
 
 use serde::Deserialize;
 
-use crate::process::{Invocation, split_arguments};
+use crate::container::{Container, Host, Runtime};
+use crate::process::{Invocation, sh_quote_if_needed, split_arguments};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -21,13 +22,44 @@ pub struct Backend {
     /// Empty keeps the default. strix-serve sets its own.
     pub models_dir: String,
     pub extensions_dir: String,
+    /// How `gufo` runs. strix-serve keeps its own choice.
+    #[serde(default)]
+    pub runtime: Runtime,
+    #[serde(default)]
+    pub image: String,
 }
+
+/// The one-off command of `gufo` that runs in a container.
+pub const JOB_CONTAINER: &str = "gufo-desktop-job";
+
+/// Updates an installed `gufo` (`$1`) the way it was installed.
+const NATIVE_UPDATE: &str = r#"set -e
+case "$1" in "~/"*) g="$HOME/${1#??}" ;; *) g=$1 ;; esac
+path=$(command -v "$g") || { echo "No encuentro $g" >&2; exit 1; }
+real=$(readlink -f "$path")
+case "$real" in
+  /nix/store/*) nix profile upgrade --all ;;
+  *) if dpkg -S "$real" >/dev/null 2>&1; then
+       as_root=pkexec
+       if [ -n "$SSH_CONNECTION" ]; then as_root="sudo -n"; fi
+       $as_root sh -c 'apt-get update && apt-get install -y --only-upgrade gufo'
+     elif pacman -Qo "$real" >/dev/null 2>&1; then
+       echo "gufo viene de AUR: actualízalo con paru -Syu" >&2; exit 1
+     else
+       echo "No sé actualizar $real: descarga la versión nueva o compílala" >&2; exit 1
+     fi ;;
+esac
+"$g" --version
+"$g" extension update"#;
 
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Listing {
     Models,
     Extensions,
+    Version,
+    /// The container engine strix-serve uses.
+    Runtime,
 }
 
 #[derive(Debug, Deserialize)]
@@ -57,6 +89,8 @@ pub enum Action {
         name: String,
     },
     Diagnose,
+    /// A newer `gufo`. strix-serve has its own `update`.
+    Update,
     /// strix-serve only, from here on.
     Up {
         model: String,
@@ -84,6 +118,9 @@ pub enum Action {
     Switch {
         setting: Setting,
         on: bool,
+    },
+    Runtime {
+        runtime: Runtime,
     },
 }
 
@@ -180,8 +217,26 @@ impl Backend {
         Ok(Invocation { argv, env })
     }
 
+    pub fn container(&self) -> Option<Container<'_>> {
+        (self.kind == Kind::Gufo && self.runtime != Runtime::Native).then_some(Container {
+            runtime: self.runtime,
+            image: &self.image,
+            models_dir: &self.models_dir,
+            extensions_dir: &self.extensions_dir,
+        })
+    }
+
     /// A `gufo` subcommand, which strix-serve runs inside its container.
     fn gufo(&self, arguments: &[&str]) -> Result<Invocation, String> {
+        self.gufo_named(Some(JOB_CONTAINER), arguments)
+    }
+
+    /// `name` is the container's, for the commands that run in one.
+    fn gufo_named(&self, name: Option<&str>, arguments: &[&str]) -> Result<Invocation, String> {
+        if let Some(container) = self.container() {
+            let arguments: Vec<String> = arguments.iter().map(|a| a.to_string()).collect();
+            return container.run(&Host::probe(self.runtime)?, name, None, &arguments);
+        }
         let prefix = (self.kind == Kind::Strix).then_some("gufo");
         let argv = prefix.into_iter().chain(arguments.iter().copied());
         self.invocation(argv.map(String::from).collect())
@@ -196,10 +251,42 @@ impl Backend {
 }
 
 pub fn listing(backend: &Backend, listing: Listing) -> Result<Invocation, String> {
-    match listing {
-        Listing::Models => backend.gufo(&["model", "list", "--json", "--registry"]),
-        Listing::Extensions => backend.gufo(&["extension", "list", "--json"]),
+    let arguments: &[&str] = match listing {
+        Listing::Models => &["model", "list", "--json", "--registry"],
+        Listing::Extensions => &["extension", "list", "--json"],
+        Listing::Version => &["--version"],
+        Listing::Runtime => return backend.strix(vec!["runtime".into()]),
+    };
+    backend.gufo_named(None, arguments)
+}
+
+fn sh(script: String, argument: Option<&str>, env: Vec<(String, String)>) -> Invocation {
+    let mut argv = vec!["sh".to_string(), "-c".into(), script];
+    argv.extend(
+        argument
+            .into_iter()
+            .flat_map(|a| ["gufo-desktop".into(), a.into()]),
+    );
+    Invocation { argv, env }
+}
+
+/// A new image, and the extensions rebuilt for it; or the installed package.
+fn update(backend: &Backend) -> Result<Invocation, String> {
+    if backend.kind == Kind::Strix {
+        return backend.strix(vec!["update".into()]);
     }
+    let Some(container) = backend.container() else {
+        let program = value(&backend.program)?;
+        let env = environment(&backend.models_dir, &backend.extensions_dir);
+        return Ok(sh(NATIVE_UPDATE.into(), Some(&program), env));
+    };
+    let line = |i: Invocation| {
+        let words: Vec<String> = i.argv.iter().map(|a| sh_quote_if_needed(a)).collect();
+        words.join(" ")
+    };
+    let extensions = backend.gufo(&["extension", "update"])?;
+    let script = format!("{} && {}", line(container.pull()?), line(extensions));
+    Ok(sh(script, None, Vec::new()))
 }
 
 pub fn action(backend: &Backend, action: &Action) -> Result<Invocation, String> {
@@ -228,6 +315,13 @@ pub fn action(backend: &Backend, action: &Action) -> Result<Invocation, String> 
             // strix-serve's own check also looks at podman, ports and memory.
             Kind::Strix => backend.strix(strings(&["doctor"])),
         },
+        Action::Update => update(backend),
+        Action::Runtime { runtime } => {
+            if *runtime == Runtime::Native {
+                return Err("strix-serve necesita Podman o Docker".into());
+            }
+            backend.strix(strings(&["runtime", runtime.program()]))
+        }
         Action::Up {
             model,
             context: ctx,
@@ -314,6 +408,8 @@ mod tests {
             program: "x".into(),
             models_dir: "/models".into(),
             extensions_dir: " ".into(),
+            runtime: Runtime::Native,
+            image: String::new(),
         }
     }
 
@@ -364,6 +460,20 @@ mod tests {
             line(Kind::Gufo, json).unwrap(),
             "x extension install ./mine --yes"
         );
+    }
+
+    #[test]
+    fn updates_the_way_gufo_was_installed() {
+        let update = r#"{"type":"update"}"#;
+        assert!(
+            line(Kind::Gufo, update)
+                .unwrap()
+                .ends_with("gufo-desktop x")
+        );
+        assert_eq!(line(Kind::Strix, update).unwrap(), "x update");
+        let docker = r#"{"type":"runtime","runtime":"docker"}"#;
+        assert_eq!(line(Kind::Strix, docker).unwrap(), "x runtime docker");
+        assert!(line(Kind::Gufo, docker).is_err());
     }
 
     #[test]
