@@ -137,6 +137,11 @@ aceptado la huella del equipo. Comprueba que esto entra sin preguntar nada:
 ssh -o BatchMode=yes usuario@equipo true
 ```
 
+En Linux, el AppImage crea su lanzador y sus iconos en `~/.local/share` al
+abrirse, para verse en el menú de aplicaciones y en la barra de tareas; si el
+paquete ya está instalado no lo hace. El propio fichero `.AppImage` lo muestra
+con icono genérico el gestor de archivos.
+
 ## Desarrollo
 
 Requisitos: Node 22, Rust 1.89 o posterior y los
@@ -149,3 +154,13 @@ npm run tauri build   # instaladores del sistema actual
 npm run check && npm test
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
+
+## Publicar una versión
+
+Sube el número en `package.json`, `src-tauri/Cargo.toml` y
+`src-tauri/tauri.conf.json` (los tres iguales), actualiza `Cargo.lock` con
+`cargo update -p gufo-desktop --manifest-path src-tauri/Cargo.toml`, súbelo todo
+y fusiona en `main`. El flujo
+`Release` compila los instaladores de Linux, Windows y macOS y publica la
+release `vX.Y.Z` con sus sumas SHA-256. Si esa versión ya está publicada no hace
+nada. Los instaladores no van firmados con certificado de desarrollador.

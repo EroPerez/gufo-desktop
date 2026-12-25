@@ -188,3 +188,21 @@ fn serves_other_modalities() {
     launch.modality = "--help".into();
     assert!(serve_arguments(&launch).is_err());
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn runs_a_cosmopolitan_executable_through_the_shell() {
+    use std::os::unix::fs::PermissionsExt;
+
+    // Like one: a shell script behind the header, with no `#!` for the kernel.
+    let file = std::env::temp_dir().join(format!("gufo-ape-{}", std::process::id()));
+    std::fs::write(&file, "MZqFpD='x'\necho \"ran $1\"\n").unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let invocation = Invocation {
+        argv: vec![file.display().to_string(), "doctor".into()],
+        env: Vec::new(),
+    };
+    let said = query(&Target::Local, &invocation).await;
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(said.unwrap(), "ran doctor\n");
+}
