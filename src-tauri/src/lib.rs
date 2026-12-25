@@ -4,6 +4,7 @@ mod connection;
 mod container;
 #[cfg(target_os = "linux")]
 mod desktop_entry;
+mod discover;
 mod engine;
 mod files;
 mod gufo;
@@ -130,6 +131,15 @@ async fn api_request(
     };
     app.chats.lock().unwrap().remove(&id);
     result
+}
+
+/// The gufo servers running where `profile` points.
+#[tauri::command]
+async fn discover_servers(
+    profile: Profile,
+    ports: Vec<u16>,
+) -> Result<Vec<discover::Found>, String> {
+    discover::discover(profile, ports).await
 }
 
 /// Writes a result to the downloads folder and says where it ended up.
@@ -489,6 +499,7 @@ pub fn run() {
             server_logs,
             running_servers,
             api_request,
+            discover_servers,
             save_file,
             list,
             run_action,

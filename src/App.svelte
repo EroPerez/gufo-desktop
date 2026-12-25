@@ -1,7 +1,7 @@
 <script lang="ts">
   import {
     actionLogs, cancelAction, cancelChat, connect, disconnect, getStatus, list, runAction, runningServers, serverLogs,
-    startServer, stopServer, type Action, type EngineKind, type Model, type Profile, type Status,
+    startServer, stopServer, type Action, type EngineKind, type Model, type Profile, type Status, discoverServers
   } from "./lib/api";
   import { isInstalled, isUnreviewed, parseExtensions, parseModels, type CatalogModel, type Extension } from "./lib/catalog";
   import type { Turn } from "./lib/chat";
@@ -20,7 +20,7 @@
   import { backend, loadSettings, saveSettings, serveArguments, target } from "./lib/settings";
   import SettingsView from "./lib/SettingsView.svelte";
   import StudioView from "./lib/StudioView.svelte";
-  import { groupTasks, modalityOfModel, type Group, type Modality } from "./lib/studio";
+  import { groupTasks, modalityNames, modalityOfModel, type Found, type Group, type Modality } from "./lib/studio";
   import { getVersion } from "@tauri-apps/api/app";
   import { listen } from "@tauri-apps/api/event";
   import { onMount, tick, untrack } from "svelte";
@@ -100,6 +100,7 @@
   }
 
   async function ondisconnect() {
+    leftOnPurpose = true;
     generation++;
     status = null;
     await disconnect();
@@ -235,6 +236,50 @@
     if (view === "extensions") loadExtensions();
     if (type === "up" && ok && status?.state !== "ready") onconnect();
   }
+
+  /** Disconnecting by hand must not be undone by the detection. */
+  let leftOnPurpose = false;
+
+  // The servers running, however they were started.
+  let found = $state<Found[]>([]);
+  let looking: Promise<Found[]> | null = null;
+  function refreshServers(): Promise<Found[]> {
+    looking ??= (async () => {
+      const typed = Object.values(settings.ports).filter((p): p is number => !!p && p > 0 && p < 65536);
+      try {
+        return (found = await discoverServers(profile(), typed));
+      } catch {
+        return (found = []);
+      } finally {
+        looking = null;
+      }
+    })();
+    return looking;
+  }
+
+  $effect(() => {
+    const mode = settings.connection.mode;
+    // Another machine is only asked once connected to it.
+    if (mode !== "local" && status === null) {
+      found = [];
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout>;
+    let closed = false;
+    async function look() {
+      const now = await untrack(refreshServers);
+      // A chat server already running on this machine needs no click.
+      const { connection } = settings;
+      const chat = now.some((f) => f.modality === "llm" && f.port === connection.port);
+      if (!closed && mode === "local" && chat && !leftOnPurpose && !connecting && untrack(() => status) === null) onconnect();
+      if (!closed) timer = setTimeout(look, mode === "local" ? 4000 : 20000);
+    }
+    untrack(look);
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+    };
+  });
 
   $effect(() => saveSettings(settings));
 
@@ -434,6 +479,13 @@
           <button class="task" onclick={() => (jobs[kind].open = true)}><span class="dot wait"></span> {jobs[kind].title}</button>
         {/if}
       {/each}
+      {#if found.length > 0}
+        <ul class="found" aria-label="Servidores detectados">
+          {#each found as server (`${server.port}-${server.modality}`)}
+            <li title={server.model}><span class="dot ok"></span> {server.modality === "llm" ? "Chat" : modalityNames[server.modality as Modality] ?? server.modality} · {server.port}</li>
+          {/each}
+        </ul>
+      {/if}
       <button class="status" onclick={() => (view = "connection")}>
         <span class={["dot", { ok: status?.state === "ready", wait: status?.state === "loading", bad: status?.state === "offline" }]}></span>
         <span>
@@ -453,9 +505,9 @@
     {#each studios as [group, title]}
       <div class="view" hidden={view !== group}>
         {#if group === "audio"}
-          <StudioView {group} {title} bind:active={tasks[group]} bind:ports={settings.ports} {profile} bind:recording />
+          <StudioView {group} {title} bind:active={tasks[group]} bind:ports={settings.ports} {profile} {found} refresh={refreshServers} bind:recording />
         {:else}
-          <StudioView {group} {title} bind:active={tasks[group]} bind:ports={settings.ports} {profile} />
+          <StudioView {group} {title} bind:active={tasks[group]} bind:ports={settings.ports} {profile} {found} refresh={refreshServers} />
         {/if}
       </div>
     {/each}

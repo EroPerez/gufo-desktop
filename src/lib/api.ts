@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { Found } from "./studio";
 
 export type Profile =
   | { mode: "local"; port: number }
@@ -27,6 +28,8 @@ export type ChatEvent =
 export const connect = (profile: Profile) => invoke<Status>("connect", { profile });
 export const disconnect = () => invoke<void>("disconnect");
 export const getStatus = () => invoke<Status>("status");
+export const discoverServers = (profile: Profile, ports: number[]) =>
+  invoke<Found[]>("discover_servers", { profile, ports });
 export const cancelChat = (id: number) => invoke<void>("cancel_chat", { id });
 
 export function chat(
