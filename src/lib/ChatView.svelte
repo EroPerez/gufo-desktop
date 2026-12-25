@@ -1,15 +1,17 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { cancelChat, chat, type Model } from "./api";
+  import type { Settings } from "./settings";
   import { applyEvent, emptyAnswer, history, userTurn, type Turn } from "./chat";
   import Icon from "./Icon.svelte";
   import mark from "./mark.svg";
 
   let {
     models,
+    settings,
     turns = $bindable(),
     activeId = $bindable(),
-  }: { models: Model[]; turns: Turn[]; activeId: number | null } = $props();
+  }: { models: Model[]; settings: Settings["chat"]; turns: Turn[]; activeId: number | null } = $props();
 
   let draft = $state("");
   let chosen = $state("");
@@ -30,14 +32,17 @@
     if (!text || !model || activeId !== null) return;
     draft = "";
     turns.push(userTurn(text));
+    const { system, temperature, maxTokens, reasoningEffort } = settings;
     const messages = history(turns);
+    if (system.trim()) messages.unshift({ role: "system", content: system });
+    const options = { temperature, maxTokens, reasoningEffort: reasoningEffort || null };
     const answer = turns.push(emptyAnswer()) - 1;
     const id = nextId++;
     activeId = id;
     await tick();
     if (log) log.scrollTop = log.scrollHeight;
     try {
-      await chat(id, model, messages, (event) => {
+      await chat(id, model, messages, options, (event) => {
         turns[answer] = applyEvent(turns[answer], event);
         scrollDown();
       });

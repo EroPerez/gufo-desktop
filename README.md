@@ -4,18 +4,33 @@ Aplicación de escritorio para [Gufo](https://github.com/gufo-org/gufo), hecha c
 Tauri 2 y Svelte. La interfaz corre en Linux, Windows y macOS; el motor sigue
 necesitando una máquina AMD Ryzen AI, que puede ser la misma u otra.
 
-## Servidor
+## Dos motores
 
-La vista **Servidor** arranca y para `gufo serve` y muestra sus logs, en este
-equipo o en el remoto por SSH (según la conexión elegida). El servidor se detiene
-al cerrar la app. Para dejarlo como servicio, usa el de gufo y solo conéctate.
+**gufo** (directo) y **[strix-serve](https://github.com/EroPerez/strix-serve)**
+(el stack en contenedores) se usan a la vez: un selector en Modelos, Extensiones
+y Servidor cambia entre ellos, y cada uno tiene su propia tarea en curso, así que
+una descarga en uno no bloquea al otro.
 
-- El ejecutable es `gufo`. Por SSH, si no está en el `PATH` de una sesión no
-  interactiva, escribe la ruta completa. El equipo remoto debe ser Linux.
-- Para usar el contenedor, indica un script que haga `exec podman run --rm -i …
-  gufo "$@"` (sin `-t`).
-- Si gufo aún no tiene el modelo, lo descarga al arrancar; el progreso sale en
-  los logs.
+Todo corre en este equipo o en el remoto por SSH, según la conexión elegida. El
+equipo remoto debe ser Linux. Por URL solo hay chat.
+
+| Vista | Qué hace |
+|---|---|
+| Modelos | Lista el catálogo; descarga, verifica, actualiza y borra |
+| Extensiones | Instala (registro, carpeta o URL), actualiza y quita |
+| Servidor · gufo | Arranca y para `gufo serve`, con sus logs; se detiene al cerrar la app |
+| Servidor · strix-serve | Levanta y para el stack, instancias adicionales, componentes, estado, métricas, perfiles y logs; sigue en marcha al cerrar la app |
+| Ajustes | Ejecutables y carpetas, instrucciones de sistema y parámetros del chat, tema, diagnóstico |
+
+- Los ejecutables son `gufo` y `~/.strix-serve/bin/strix-serve`; se cambian en
+  Ajustes. Por SSH, si no están en el `PATH` de una sesión no interactiva,
+  escribe la ruta completa.
+- Una extensión es código nativo que se ejecuta con tus permisos: la app pide
+  confirmación antes de instalarla.
+- La app no guarda tokens. Para modelos con licencia en Hugging Face, ejecuta
+  `hf auth login` en el equipo del motor.
+- `strix-serve keys`, `share` y `unshare` no están en la app a propósito:
+  imprimen secretos o publican el servidor en Internet.
 
 ## Conexión
 
@@ -50,6 +65,6 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ## Pendiente
 
-- Descargar modelos y ejecutar `gufo diagnose`.
+- Editar desde la app los ficheros de configuración de strix-serve.
 - Guardar las conversaciones y mostrar Markdown.
 - Voz, imagen y video.

@@ -30,6 +30,29 @@ pub struct Message {
     pub content: String,
 }
 
+/// Generation settings; unset ones keep the server's defaults.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatOptions {
+    pub temperature: Option<f64>,
+    pub max_tokens: Option<u32>,
+    pub reasoning_effort: Option<String>,
+}
+
+impl ChatOptions {
+    fn apply(&self, body: &mut Value) {
+        if let Some(temperature) = self.temperature {
+            body["temperature"] = temperature.into();
+        }
+        if let Some(max_tokens) = self.max_tokens {
+            body["max_tokens"] = max_tokens.into();
+        }
+        if let Some(effort) = &self.reasoning_effort {
+            body["reasoning_effort"] = effort.as_str().into();
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(
     tag = "type",
@@ -121,12 +144,15 @@ impl Server {
         &self,
         model: &str,
         messages: &[Message],
+        options: &ChatOptions,
         mut emit: impl FnMut(ChatEvent),
     ) -> Result<(), String> {
+        let mut body = json!({ "model": model, "messages": messages, "stream": true });
+        options.apply(&mut body);
         let mut response = self
             .http
             .post(self.url("/v1/chat/completions"))
-            .json(&json!({ "model": model, "messages": messages, "stream": true }))
+            .json(&body)
             .send()
             .await
             .map_err(describe)?;

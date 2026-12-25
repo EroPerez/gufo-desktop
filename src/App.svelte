@@ -1,18 +1,28 @@
 <script lang="ts">
   import {
-    connect, disconnect, getStatus, serverLogs, startServer, stopServer,
-    type Model, type Profile, type Status,
+    actionLogs, cancelAction, connect, disconnect, getStatus, list, runAction, serverLogs,
+    startServer, stopServer, type Action, type EngineKind, type Model, type Profile, type Status,
   } from "./lib/api";
+  import { isInstalled, isUnreviewed, parseExtensions, parseModels, type CatalogModel, type Extension } from "./lib/catalog";
   import type { Turn } from "./lib/chat";
   import ChatView from "./lib/ChatView.svelte";
+  import Confirm from "./lib/Confirm.svelte";
   import ConnectionView from "./lib/ConnectionView.svelte";
+  import ExtensionsView from "./lib/ExtensionsView.svelte";
   import Icon from "./lib/Icon.svelte";
+  import { emptyListing, type Listing } from "./lib/listing";
   import { appendBatch, emptyLog } from "./lib/log";
+  import LogPane from "./lib/LogPane.svelte";
   import mark from "./lib/mark.svg";
+  import ModelsView from "./lib/ModelsView.svelte";
   import ServerView from "./lib/ServerView.svelte";
-  import { loadSettings, saveSettings } from "./lib/settings";
+  import { backend, loadSettings, saveSettings, serveArguments, target } from "./lib/settings";
+  import SettingsView from "./lib/SettingsView.svelte";
+  import { onMount, untrack } from "svelte";
 
-  type View = "chat" | "server" | "connection";
+  type View = "chat" | "models" | "extensions" | "server" | "connection" | "settings";
+  const kinds: EngineKind[] = ["gufo", "strix"];
+  const names: Record<EngineKind, string> = { gufo: "gufo", strix: "strix-serve" };
 
   let view = $state<View>("chat");
   let settings = $state(loadSettings());
@@ -24,6 +34,15 @@
   let log = $state(emptyLog);
   let serverBusy = $state(false);
   let serverError = $state("");
+  /** The task of each engine: what it is doing and what it prints. */
+  let jobs = $state({
+    gufo: { title: "", type: "", log: emptyLog, open: false },
+    strix: { title: "", type: "", log: emptyLog, open: false },
+  });
+  /** Lists by engine and machine, so switching engines shows what is known. */
+  let modelLists = $state<Record<string, Listing<CatalogModel>>>({});
+  let extensionLists = $state<Record<string, Listing<Extension>>>({});
+  let question = $state<{ message: string; confirm: string; answer: (yes: boolean) => void } | null>(null);
   /** Changes on every connect and disconnect, to discard late status answers. */
   let generation = 0;
 
@@ -34,6 +53,13 @@
       : status.state === "loading" ? status.message
       : "Sin conexión",
   );
+  const where = $derived(target(settings));
+  /** Changes when lists would come from somewhere else. */
+  const source = $derived(JSON.stringify([where, backend(settings, settings.engine)]));
+  const modelList = $derived(modelLists[source] ?? emptyListing<CatalogModel>());
+  const extensionList = $derived(extensionLists[source] ?? emptyListing<Extension>());
+  const installed = $derived(modelList.items.filter(isInstalled).map((m) => m.id));
+  const job = $derived(jobs[settings.engine]);
 
   function profile(): Profile {
     const { mode, port, destination, sshPort, remotePort, baseUrl } = settings.connection;
@@ -63,14 +89,13 @@
   }
 
   async function onstart() {
+    if (!where) return;
     serverBusy = true;
     serverError = "";
     const { connection, server } = settings;
+    const { program, modelsDir, extensionsDir } = settings.engines.gufo;
     try {
-      const target = connection.mode === "ssh"
-        ? { mode: "ssh" as const, destination: connection.destination, sshPort: connection.sshPort || null }
-        : { mode: "local" as const };
-      await startServer(target, server);
+      await startServer(where, { ...server, program, modelsDir, extensionsDir, extraArgs: serveArguments(server) });
       log = { ...log, running: true, exit: null };
       // Point the chat at the server just started.
       if (connection.mode === "ssh") connection.remotePort = server.port;
@@ -92,7 +117,85 @@
     }
   }
 
+  function ask(message: string, confirm: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      question = {
+        message,
+        confirm,
+        answer: (yes) => {
+          question = null;
+          resolve(yes);
+        },
+      };
+    });
+  }
+
+  async function run(kind: EngineKind, action: Action, title: string) {
+    if (!where) return;
+    try {
+      await runAction(where, backend(settings, kind), action);
+      jobs[kind] = { title, type: action.type, log: { ...emptyLog, running: true }, open: true };
+    } catch (cause) {
+      const lines = [String(cause)];
+      // A task already running keeps its log.
+      if (!jobs[kind].log.running) jobs[kind] = { title, type: action.type, log: { ...emptyLog, lines, exit: "No se pudo ejecutar" }, open: true };
+      else jobs[kind].open = true;
+    }
+  }
+
+  async function installExtension(source: string) {
+    const unreviewed = isUnreviewed(source);
+    const message = unreviewed
+      ? `Nadie ha revisado «${source}». Una extensión es código que se compila y ejecuta con tus permisos. ¿La instalas?`
+      : `¿Instalar la extensión ${source}? Se compila en el equipo de gufo.`;
+    if (await ask(message, "Instalar")) {
+      run(settings.engine, { type: "extensionInstall", source, confirmed: unreviewed }, `Instalando ${source}`);
+    }
+  }
+
+  async function load<T>(
+    lists: Record<string, Listing<T>>,
+    listing: "models" | "extensions",
+    parse: (output: string) => T[],
+  ) {
+    const key = source;
+    if (!where || lists[key]?.loading) return;
+    lists[key] = { items: lists[key]?.items ?? [], loading: true, error: "" };
+    try {
+      const output = await list(where, backend(settings, settings.engine), listing);
+      lists[key] = { items: parse(output), loading: false, error: "" };
+    } catch (cause) {
+      lists[key] = { items: [], loading: false, error: String(cause) };
+    }
+  }
+
+  const loadModels = () => load(modelLists, "models", parseModels);
+  const loadExtensions = () => load(extensionLists, "extensions", parseExtensions);
+
+  // Load a list the first time it is shown. Typing in a path must not.
+  $effect(() => {
+    view;
+    settings.engine;
+    untrack(() => {
+      if (view === "models" && !modelLists[source]) loadModels();
+      if (view === "extensions" && !extensionLists[source]) loadExtensions();
+    });
+  });
+
+  /** A task ended: what was listed may no longer be true. */
+  function finished(type: string, ok: boolean) {
+    modelLists = {};
+    extensionLists = {};
+    if (view === "models") loadModels();
+    if (view === "extensions") loadExtensions();
+    if (type === "up" && ok && status?.state !== "ready") onconnect();
+  }
+
   $effect(() => saveSettings(settings));
+
+  $effect(() => {
+    document.documentElement.dataset.theme = settings.theme;
+  });
 
   $effect(() => {
     if (status === null) return;
@@ -107,15 +210,25 @@
     return () => clearTimeout(timer);
   });
 
-  // The server can outlive a reload of this page, so the log is always polled.
-  $effect(() => {
+  // Processes can outlive a reload of this page, so their logs are always polled.
+  onMount(() => {
     let timer: ReturnType<typeof setTimeout>;
     let closed = false;
     async function poll() {
       try {
         log = appendBatch(log, await serverLogs(log.next));
+        for (const kind of kinds) {
+          const current = jobs[kind];
+          const batch = await actionLogs(kind, current.log.next);
+          // Another task started while this one was being read.
+          if (jobs[kind] !== current || !(batch.next || current.log.next)) continue;
+          const wasRunning = current.log.running;
+          current.log = appendBatch(current.log, batch);
+          if (wasRunning && !batch.running) finished(current.type, batch.ok);
+        }
       } finally {
-        if (!closed) timer = setTimeout(poll, log.running ? 500 : 2000);
+        const active = log.running || kinds.some((kind) => jobs[kind].log.running);
+        if (!closed) timer = setTimeout(poll, active ? 500 : 2000);
       }
     }
     poll();
@@ -127,8 +240,11 @@
 
   const nav = [
     ["chat", "Chat", "chat"],
+    ["models", "Modelos", "box"],
+    ["extensions", "Extensiones", "puzzle"],
     ["server", "Servidor", "server"],
     ["connection", "Conexión", "plug"],
+    ["settings", "Ajustes", "sliders"],
   ] as const;
 </script>
 
@@ -145,26 +261,115 @@
       </button>
     {/each}
 
-    <button class="status" onclick={() => (view = "connection")}>
-      <span class={["dot", { ok: status?.state === "ready", wait: status?.state === "loading", bad: status?.state === "offline" }]}></span>
-      <span>
-        {label}
-        {#if status?.state === "loading"}<progress value={status.progress} max="1"></progress>{/if}
-        {#if status?.state === "offline"}<small>{status.message}</small>{/if}
-      </span>
-    </button>
+    <div class="bottom">
+      {#each kinds as kind}
+        {#if jobs[kind].log.running}
+          <button class="task" onclick={() => (jobs[kind].open = true)}><span class="dot wait"></span> {jobs[kind].title}</button>
+        {/if}
+      {/each}
+      <button class="status" onclick={() => (view = "connection")}>
+        <span class={["dot", { ok: status?.state === "ready", wait: status?.state === "loading", bad: status?.state === "offline" }]}></span>
+        <span>
+          {label}
+          {#if status?.state === "loading"}<progress value={status.progress} max="1"></progress>{/if}
+          {#if status?.state === "offline"}<small>{status.message}</small>{/if}
+        </span>
+      </button>
+    </div>
   </nav>
 
   <main>
     <!-- All views stay mounted: a running answer keeps arriving behind them. -->
     <div class="view" hidden={view !== "chat"}>
-      <ChatView {models} bind:turns bind:activeId />
+      <ChatView {models} settings={settings.chat} bind:turns bind:activeId />
+    </div>
+    <div class="view" hidden={view !== "models"}>
+      {#if where}
+        <ModelsView
+          bind:engine={settings.engine}
+          listing={modelList}
+          busy={job.log.running}
+          onreload={loadModels}
+          onrun={(action, title) => run(settings.engine, action, title)}
+          onuse={(id) => {
+            if (settings.engine === "gufo") settings.server.model = id;
+            else settings.stack.model = id;
+            view = "server";
+          }}
+          onextension={installExtension}
+          onask={ask}
+        />
+      {:else}
+        <p class="page hint">Para gestionar modelos conéctate en este equipo o por SSH.</p>
+      {/if}
+    </div>
+    <div class="view" hidden={view !== "extensions"}>
+      {#if where}
+        <ExtensionsView
+          bind:engine={settings.engine}
+          listing={extensionList}
+          busy={job.log.running}
+          onreload={loadExtensions}
+          onrun={(action, title) => run(settings.engine, action, title)}
+          oninstall={installExtension}
+          onask={ask}
+        />
+      {:else}
+        <p class="page hint">Para gestionar extensiones conéctate en este equipo o por SSH.</p>
+      {/if}
     </div>
     <div class="view" hidden={view !== "server"}>
-      <ServerView bind:form={settings.server} connection={settings.connection} {log} visible={view === "server"} busy={serverBusy} error={serverError} {onstart} {onstop} />
+      <ServerView
+        bind:engine={settings.engine}
+        bind:form={settings.server}
+        bind:stack={settings.stack}
+        connection={settings.connection}
+        models={installed}
+        {log}
+        visible={view === "server"}
+        manageable={where !== null}
+        busy={serverBusy}
+        jobBusy={jobs.strix.log.running}
+        error={serverError}
+        {onstart}
+        {onstop}
+        onrun={(action, title) => run("strix", action, title)}
+        onask={ask}
+      />
     </div>
     <div class="view" hidden={view !== "connection"}>
       <ConnectionView bind:form={settings.connection} {status} busy={connecting} error={connectionError} {onconnect} {ondisconnect} />
     </div>
+    <div class="view" hidden={view !== "settings"}>
+      <SettingsView
+        bind:settings
+        busy={where === null || jobs.gufo.log.running || jobs.strix.log.running}
+        ondiagnose={(kind) => run(kind, { type: "diagnose" }, kind === "gufo" ? "Diagnóstico" : "Doctor")}
+      />
+    </div>
+
+    {#if kinds.some((kind) => jobs[kind].open)}
+      <div class="activity">
+        {#each kinds as kind}
+          {#if jobs[kind].open}
+            <section aria-label="Tarea de {names[kind]}">
+              <h3>{names[kind]} · {jobs[kind].title}</h3>
+              <LogPane log={jobs[kind].log} visible empty="Esperando salida…">
+                {#snippet controls()}
+                  {#if jobs[kind].log.running}
+                    <button type="button" class="ghost" onclick={() => cancelAction(kind)}>Cancelar</button>
+                  {/if}
+                  <button type="button" class="ghost" aria-label="Ocultar" onclick={() => (jobs[kind].open = false)}><Icon name="close" /></button>
+                {/snippet}
+              </LogPane>
+            </section>
+          {/if}
+        {/each}
+      </div>
+    {/if}
   </main>
 </div>
+
+{#if question}
+  <Confirm message={question.message} confirm={question.confirm} onanswer={question.answer} />
+{/if}

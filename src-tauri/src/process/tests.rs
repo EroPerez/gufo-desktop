@@ -1,5 +1,12 @@
 use super::*;
 
+fn invocation(argv: &[String]) -> Invocation {
+    Invocation {
+        argv: argv.to_vec(),
+        env: Vec::new(),
+    }
+}
+
 fn config(extra_args: &str) -> LaunchConfig {
     LaunchConfig {
         program: "gufo".into(),
@@ -7,12 +14,14 @@ fn config(extra_args: &str) -> LaunchConfig {
         served_name: String::new(),
         port: 9000,
         extra_args: extra_args.into(),
+        models_dir: String::new(),
+        extensions_dir: String::new(),
     }
 }
 
 #[test]
 fn builds_the_serve_command() {
-    let argv = gufo_arguments(&config("--sessions 2")).unwrap();
+    let argv = serve_arguments(&config("--sessions 2")).unwrap();
     assert_eq!(
         argv.join(" "),
         "gufo serve --host 127.0.0.1 --port 9000 llm --model qwen --sessions 2"
@@ -32,20 +41,20 @@ fn splits_quoted_options() {
 fn refuses_an_empty_model() {
     let mut empty = config("");
     empty.model = "  ".into();
-    assert!(gufo_arguments(&empty).is_err());
+    assert!(serve_arguments(&empty).is_err());
 }
 
 #[cfg(unix)]
 mod unix {
     use super::*;
 
-    fn shell(script: &str) -> ServerProcess {
+    fn shell(script: &str) -> Process {
         let mut command = Command::new("sh");
         command.args(["-c", script]).stdin(Stdio::null());
-        ServerProcess::spawn(command, false, "$ test".into()).unwrap()
+        Process::spawn(command, false, "$ test".into()).unwrap()
     }
 
-    async fn wait_until_exited(process: &ServerProcess) -> LogBatch {
+    async fn wait_until_exited(process: &Process) -> LogBatch {
         for _ in 0..200 {
             let batch = process.logs(0);
             if !batch.running {
@@ -76,7 +85,7 @@ mod unix {
             tokio::time::sleep(Duration::from_millis(20)).await;
         };
         process.request_stop().await;
-        assert_eq!(process.logs(0).exit.as_deref(), Some("Servidor detenido"));
+        assert_eq!(process.logs(0).exit.as_deref(), Some("Detenido"));
         tokio::time::sleep(Duration::from_millis(200)).await;
         // The grandchild is gone, or a zombie waiting for init.
         let state = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
@@ -87,10 +96,12 @@ mod unix {
     #[tokio::test]
     async fn remote_supervisor_stops_the_server_when_stdin_closes() {
         let argv = ["sh", "-c", "echo \"it's up: $0\"; exec sleep 60", "a b"].map(String::from);
-        let remote = ssh_arguments("box", None, &argv).pop().unwrap();
+        let remote = ssh_arguments("box", None, &invocation(&argv))
+            .pop()
+            .unwrap();
         let mut command = Command::new("sh");
         command.args(["-c", &remote]).stdin(Stdio::piped());
-        let mut process = ServerProcess::spawn(command, true, "$ test".into()).unwrap();
+        let mut process = Process::spawn(command, true, "$ test".into()).unwrap();
         for _ in 0..200 {
             if process.logs(0).lines.len() > 1 {
                 break;
@@ -106,10 +117,12 @@ mod unix {
     #[tokio::test]
     async fn remote_supervisor_reports_a_server_that_fails() {
         let argv = ["sh", "-c", "exit 7"].map(String::from);
-        let remote = ssh_arguments("box", None, &argv).pop().unwrap();
+        let remote = ssh_arguments("box", None, &invocation(&argv))
+            .pop()
+            .unwrap();
         let mut command = Command::new("sh");
         command.args(["-c", &remote]).stdin(Stdio::piped());
-        let process = ServerProcess::spawn(command, true, "$ test".into()).unwrap();
+        let process = Process::spawn(command, true, "$ test".into()).unwrap();
         assert!(
             wait_until_exited(&process)
                 .await
@@ -118,4 +131,32 @@ mod unix {
                 .contains('7')
         );
     }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn query_returns_stdout_and_the_environment_over_the_supervisor() {
+    // The remote command line, run by a local shell as sshd would.
+    let remote = Invocation {
+        argv: ["sh", "-c", "echo \"$GUFO_MODELS_DIR\""]
+            .map(String::from)
+            .into(),
+        env: vec![("GUFO_MODELS_DIR".into(), "/a b".into())],
+    };
+    let line = ssh_arguments("box", None, &remote).pop().unwrap();
+    let local = invocation(&["sh".into(), "-c".into(), line]);
+    assert_eq!(query(&Target::Local, &local).await.unwrap(), "/a b\n");
+
+    let failing = invocation(&["sh", "-c", "echo nope >&2; exit 2"].map(String::from));
+    let error = query(&Target::Local, &failing).await.unwrap_err();
+    assert!(error.contains("nope"));
+}
+
+#[test]
+fn the_remote_home_is_left_to_the_remote_shell() {
+    let argv = ["~/bin/x".into(), "~/y".into()];
+    let line = ssh_arguments("box", None, &invocation(&argv))
+        .pop()
+        .unwrap();
+    assert!(line.ends_with(r#""$HOME"/'bin/x' '~/y'"#), "{line}");
 }

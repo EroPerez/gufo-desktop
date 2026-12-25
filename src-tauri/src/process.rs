@@ -1,4 +1,4 @@
-//! The `gufo serve` process the app starts, here or over SSH, and its log.
+//! Processes the app runs, here or over SSH: the server, and one-off commands.
 
 use std::collections::VecDeque;
 use std::future::Future;
@@ -17,8 +17,12 @@ const LOG_LINES: usize = 2000;
 /// Time gufo has to close after being asked to, before it is killed.
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Runs the server on the remote machine and ends it when our end of stdin
-/// closes: on stop, when the app exits and when the connection drops. Killing
+/// How long a command that only reads may take. A first `strix-serve` call may
+/// have to pull a container image.
+const QUERY_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// Runs a command on the remote machine and ends it when our end of stdin
+/// closes: on cancel, when the app exits and when the connection drops. Killing
 /// the local `ssh` alone would leave the server running there.
 const REMOTE_SUPERVISOR: &str = r#"exec 3<&0
 "$@" </dev/null 3<&- &
@@ -30,7 +34,7 @@ code=$?
 kill "$watcher" 2>/dev/null
 exit "$code""#;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(
     tag = "mode",
     rename_all = "camelCase",
@@ -54,6 +58,9 @@ pub struct LaunchConfig {
     pub port: u16,
     /// More `gufo serve llm` options, as typed.
     pub extra_args: String,
+    /// Empty keeps gufo's default.
+    pub models_dir: String,
+    pub extensions_dir: String,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -64,6 +71,8 @@ pub struct LogBatch {
     pub running: bool,
     /// How the last run ended.
     pub exit: Option<String>,
+    /// Whether it ended well.
+    pub ok: bool,
 }
 
 #[derive(Default)]
@@ -72,6 +81,7 @@ struct Log {
     /// Lines pushed since the start, including those already dropped.
     total: u64,
     exit: Option<String>,
+    ok: bool,
 }
 
 impl Log {
@@ -84,7 +94,7 @@ impl Log {
     }
 }
 
-pub struct ServerProcess {
+pub struct Process {
     log: Arc<Mutex<Log>>,
     stop: Option<oneshot::Sender<()>>,
     done: watch::Receiver<bool>,
@@ -92,13 +102,23 @@ pub struct ServerProcess {
     base: u64,
 }
 
-impl ServerProcess {
-    pub fn start(target: &Target, config: &LaunchConfig) -> Result<Self, String> {
-        let argv = gufo_arguments(config)?;
-        let (command, remote) = match target {
+/// A command line and the environment it needs, wherever it runs.
+#[derive(Debug, PartialEq)]
+pub struct Invocation {
+    pub argv: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+impl Invocation {
+    /// The command to spawn, and whether it is the remote supervisor.
+    fn command(&self, target: &Target) -> Result<(Command, bool), String> {
+        Ok(match target {
             Target::Local => {
-                let mut command = Command::new(&argv[0]);
-                command.args(&argv[1..]).stdin(Stdio::null());
+                let mut command = Command::new(expand_home(&self.argv[0]));
+                command
+                    .args(&self.argv[1..])
+                    .envs(self.env.iter().cloned())
+                    .stdin(Stdio::null());
                 (command, false)
             }
             Target::Ssh {
@@ -108,16 +128,59 @@ impl ServerProcess {
                 check_destination(destination)?;
                 let mut command = Command::new("ssh");
                 command
-                    .args(ssh_arguments(destination, *ssh_port, &argv))
+                    .args(ssh_arguments(destination, *ssh_port, self))
                     .stdin(Stdio::piped());
                 (command, true)
             }
-        };
-        let shown = argv
-            .iter()
-            .map(|a| sh_quote_if_needed(a))
-            .collect::<Vec<_>>();
-        Self::spawn(command, remote, format!("$ {}", shown.join(" ")))
+        })
+    }
+
+    fn shown(&self) -> String {
+        let words: Vec<String> = self.argv.iter().map(|a| sh_quote_if_needed(a)).collect();
+        format!("$ {}", words.join(" "))
+    }
+}
+
+/// Runs a command to the end and returns what it wrote to stdout.
+pub async fn query(target: &Target, invocation: &Invocation) -> Result<String, String> {
+    let (mut command, _) = invocation.command(target)?;
+    command
+        .env("NO_COLOR", "1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+
+    let program = command
+        .as_std()
+        .get_program()
+        .to_string_lossy()
+        .into_owned();
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("No se pudo ejecutar {program}: {e}"))?;
+    // Held until the command ends: closing it tells the supervisor to stop.
+    let _stdin = child.stdin.take();
+    let output = tokio::time::timeout(QUERY_TIMEOUT, child.wait_with_output())
+        .await
+        .map_err(|_| "El comando tardó demasiado")?
+        .map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "El comando falló ({}): {}",
+            output.status,
+            stderr.trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+impl Process {
+    pub fn start(target: &Target, invocation: &Invocation) -> Result<Self, String> {
+        let (command, remote) = invocation.command(target)?;
+        Self::spawn(command, remote, invocation.shown())
     }
 
     fn spawn(mut command: Command, remote: bool, first_line: String) -> Result<Self, String> {
@@ -156,12 +219,16 @@ impl ServerProcess {
         let (finished, done) = watch::channel(false);
         let shared = log.clone();
         tokio::spawn(async move {
-            let exit = supervise(child, stdin, remote, stop_requested).await;
+            let (exit, ok) = supervise(child, stdin, remote, stop_requested).await;
             // A grandchild may keep a pipe open: don't wait for it forever.
             for reader in readers {
                 let _ = tokio::time::timeout(Duration::from_secs(1), reader).await;
             }
-            shared.lock().unwrap().exit = Some(exit);
+            {
+                let mut log = shared.lock().unwrap();
+                log.exit = Some(exit);
+                log.ok = ok;
+            }
             let _ = finished.send(true);
         });
 
@@ -177,7 +244,7 @@ impl ServerProcess {
         self.log.lock().unwrap().exit.is_none()
     }
 
-    /// Asks the server to end. The future completes once it has.
+    /// Asks the process to end. The future completes once it has.
     pub fn request_stop(&mut self) -> impl Future<Output = ()> + use<> {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
@@ -197,6 +264,7 @@ impl ServerProcess {
             next: self.base + log.total,
             running: log.exit.is_none(),
             exit: log.exit.clone(),
+            ok: log.ok,
         }
     }
 }
@@ -217,16 +285,16 @@ async fn supervise(
     stdin: Option<ChildStdin>,
     remote: bool,
     stop_requested: oneshot::Receiver<()>,
-) -> String {
+) -> (String, bool) {
     tokio::select! {
         status = child.wait() => match status {
-            Ok(status) if status.success() => "El servidor terminó".into(),
-            Ok(status) => format!("El servidor terminó con error ({status})"),
-            Err(e) => e.to_string(),
+            Ok(status) if status.success() => ("Terminó".into(), true),
+            Ok(status) => (format!("Terminó con error ({status})"), false),
+            Err(e) => (e.to_string(), false),
         },
         _ = stop_requested => {
             if remote {
-                // The remote supervisor sees the end of stdin and stops gufo.
+                // The remote supervisor sees the end of stdin and stops it.
                 drop(stdin);
             } else {
                 terminate(&mut child).await;
@@ -234,9 +302,9 @@ async fn supervise(
             // The remote side needs its own timeout first.
             if tokio::time::timeout(STOP_TIMEOUT + Duration::from_secs(5), child.wait()).await.is_err() {
                 kill(&mut child).await;
-                return "Servidor detenido a la fuerza".into();
+                return ("Detenido a la fuerza".into(), false);
             }
-            "Servidor detenido".into()
+            ("Detenido".into(), false)
         }
     }
 }
@@ -282,7 +350,7 @@ async fn kill(child: &mut Child) {
     let _ = child.kill().await;
 }
 
-fn gufo_arguments(config: &LaunchConfig) -> Result<Vec<String>, String> {
+pub fn serve_arguments(config: &LaunchConfig) -> Result<Vec<String>, String> {
     let program = config.program.trim();
     let model = config.model.trim();
     if program.is_empty() || model.is_empty() {
@@ -303,7 +371,7 @@ fn gufo_arguments(config: &LaunchConfig) -> Result<Vec<String>, String> {
 
 /// Splits on spaces, keeping quoted text together. Backslashes are literal, so
 /// Windows paths survive.
-fn split_arguments(input: &str) -> Result<Vec<String>, String> {
+pub fn split_arguments(input: &str) -> Result<Vec<String>, String> {
     let mut arguments = Vec::new();
     let mut current: Option<String> = None;
     let mut quote = None;
@@ -339,7 +407,16 @@ fn sh_quote_if_needed(argument: &str) -> String {
     }
 }
 
-fn ssh_arguments(destination: &str, ssh_port: Option<u16>, argv: &[String]) -> Vec<String> {
+/// A leading `~/` is the home directory, as in a shell.
+fn expand_home(program: &str) -> String {
+    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE"));
+    match (program.strip_prefix("~/"), home) {
+        (Some(rest), Ok(home)) => format!("{home}/{rest}"),
+        _ => program.into(),
+    }
+}
+
+fn ssh_arguments(destination: &str, ssh_port: Option<u16>, invocation: &Invocation) -> Vec<String> {
     let mut args: Vec<String> = [
         "-T",
         "-o",
@@ -354,8 +431,19 @@ fn ssh_arguments(destination: &str, ssh_port: Option<u16>, argv: &[String]) -> V
     if let Some(port) = ssh_port {
         args.extend(["-p".into(), port.to_string()]);
     }
-    // ssh hands one string to the remote shell, so every word is quoted.
-    let words: Vec<String> = argv.iter().map(|a| sh_quote(a)).collect();
+    // ssh hands one string to the remote shell, so every word is quoted. The
+    // remote home is the one part that shell has to expand.
+    let mut words = Vec::new();
+    if !invocation.env.is_empty() {
+        words.push("env".into());
+        let env = invocation.env.iter();
+        words.extend(env.map(|(k, v)| format!("{k}={}", sh_quote(v))));
+    }
+    let argv = invocation.argv.iter().enumerate();
+    words.extend(argv.map(|(i, a)| match a.strip_prefix("~/") {
+        Some(rest) if i == 0 => format!("\"$HOME\"/{}", sh_quote(rest)),
+        _ => sh_quote(a),
+    }));
     let remote = format!(
         "exec sh -c {} gufo-desktop {}",
         sh_quote(REMOTE_SUPERVISOR),

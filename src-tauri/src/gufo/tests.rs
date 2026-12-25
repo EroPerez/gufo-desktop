@@ -44,7 +44,11 @@ async fn collect(server: &Server) -> (Vec<ChatEvent>, Result<(), String>) {
         role: "user".into(),
         content: "hola".into(),
     };
-    let result = server.chat("qwen", &[message], |e| events.push(e)).await;
+    let result = server
+        .chat("qwen", &[message], &ChatOptions::default(), |e| {
+            events.push(e)
+        })
+        .await;
     (events, result)
 }
 
@@ -156,4 +160,15 @@ async fn reports_a_refused_request() {
     )])
     .await;
     assert_eq!(collect(&server).await.1, Err("model not found".into()));
+}
+
+#[test]
+fn sends_only_the_options_that_are_set() {
+    let mut body = json!({});
+    let options = ChatOptions {
+        max_tokens: Some(64),
+        ..ChatOptions::default()
+    };
+    options.apply(&mut body);
+    assert_eq!(body, json!({ "max_tokens": 64 }));
 }
