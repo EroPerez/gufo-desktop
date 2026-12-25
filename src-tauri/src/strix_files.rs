@@ -39,9 +39,10 @@ const READ: &str = r#"if [ -e "$file" ]; then cat "$file"; fi"#;
 const WRITE: &str = r#"set -e
 umask 077
 mkdir -p "$(dirname "$file")"
+new= old=
+trap 'rm -f "$new" "$old"' EXIT
 new=$(mktemp "$file.XXXXXX")
 old=$(mktemp "$file.XXXXXX")
-trap 'rm -f "$new" "$old"' EXIT
 take() { if [ "$1" -gt 0 ]; then dd bs=1 count="$1" 2>/dev/null; fi; }
 if [ -n "$2" ]; then take "$2" > "$old"; fi
 if [ -e "$file" ]; then cp -p "$file" "$new"; fi
