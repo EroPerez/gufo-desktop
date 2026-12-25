@@ -122,7 +122,7 @@ impl Invocation {
     fn command(&self, target: &Target) -> Result<(Command, bool), String> {
         Ok(match target {
             Target::Local => {
-                let mut command = Command::new(expand_home(&self.argv[0]));
+                let mut command = local_program(&expand_home(&self.argv[0]));
                 command
                     .args(&self.argv[1..])
                     .envs(self.env.iter().cloned())
@@ -489,6 +489,41 @@ pub fn sh_quote_if_needed(argument: &str) -> String {
     } else {
         sh_quote(argument)
     }
+}
+
+/// strix-serve is built with Cosmopolitan: a shell runs those files, but the
+/// kernel refuses to (error 8) unless it was told about them, so they go
+/// through `sh`, as they would from a terminal.
+#[cfg(unix)]
+fn local_program(program: &str) -> Command {
+    use std::io::Read;
+
+    let file = if program.contains('/') {
+        Some(program.into())
+    } else {
+        std::env::var_os("PATH").and_then(|path| {
+            std::env::split_paths(&path)
+                .map(|folder| folder.join(program))
+                .find(|file| file.is_file())
+        })
+    };
+    let Some(file) = file else {
+        return Command::new(program);
+    };
+    let mut magic = [0; 6];
+    let read = std::fs::File::open(&file).and_then(|mut f| f.read_exact(&mut magic));
+    if read.is_ok() && matches!(&magic, b"MZqFpD" | b"jartsr") {
+        let mut command = Command::new("/bin/sh");
+        command.arg(file);
+        command
+    } else {
+        Command::new(program)
+    }
+}
+
+#[cfg(not(unix))]
+fn local_program(program: &str) -> Command {
+    Command::new(program)
 }
 
 /// A leading `~/` is the home directory, as in a shell.
