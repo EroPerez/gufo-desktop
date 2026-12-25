@@ -149,3 +149,11 @@ npm run tauri build   # instaladores del sistema actual
 npm run check && npm test
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
+
+## Publicar una versión
+
+Sube el número en `package.json`, `src-tauri/Cargo.toml` y
+`src-tauri/tauri.conf.json` (los tres iguales) y fusiona en `main`. El flujo
+`Release` compila los instaladores de Linux, Windows y macOS y publica la
+release `vX.Y.Z` con sus sumas SHA-256. Si esa versión ya está publicada no hace
+nada. Los instaladores no van firmados con certificado de desarrollador.
