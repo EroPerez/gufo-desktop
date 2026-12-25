@@ -11,6 +11,8 @@ const SEPARATOR: Entry = ("-", "", None);
 
 const CHAT: &[Entry] = &[
     ("chat.new", "Nuevo chat", Some("CmdOrCtrl+N")),
+    ("chat.history", "Conversaciones", Some("CmdOrCtrl+H")),
+    ("chat.export", "Exportar a Markdown", None),
     ("view.chat", "Ir al chat", Some("CmdOrCtrl+1")),
     SEPARATOR,
     ("chat.stop", "Detener respuesta", None),
@@ -31,6 +33,7 @@ const MEDIA: &[Entry] = &[
     SEPARATOR,
     ("audio.transcribe", "Transcribir audio", None),
     ("audio.speak", "Texto a voz", None),
+    ("audio.live", "Transcribir en vivo", None),
     ("audio.music", "Música", None),
     ("audio.sound", "Efectos de sonido", None),
     SEPARATOR,
@@ -70,6 +73,7 @@ const SERVER: &[Entry] = &[
 ];
 const STACK: &[Entry] = &[
     ("stack.panel", "Levantar o configurar…", None),
+    ("stack.config", "Ficheros de configuración", None),
     ("stack.down", "Detener todo", None),
     SEPARATOR,
     ("stack.status", "Estado", None),

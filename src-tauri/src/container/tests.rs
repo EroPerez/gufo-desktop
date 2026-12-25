@@ -66,7 +66,10 @@ fn files_named_by_path_are_mounted() {
         .run(&host(), None, None, &arguments)
         .unwrap();
     let mounts: Vec<&String> = run.argv.iter().filter(|a| a.ends_with(":ro,z")).collect();
-    assert_eq!(mounts, [&format!("{file}:{file}:ro,z")]);
+    // `-v` would read a colon, as of a Windows drive, as a separator.
+    let mounted = format!("{file}:{file}:ro,z");
+    let expected: &[&String] = if file.contains(':') { &[] } else { &[&mounted] };
+    assert_eq!(mounts, expected);
 }
 
 #[test]

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{oneshot, watch};
 
@@ -155,12 +155,43 @@ pub async fn query(target: &Target, invocation: &Invocation) -> Result<String, S
     output_of(command).await
 }
 
-async fn output_of(mut command: Command) -> Result<String, String> {
+/// Like [`query`], with `input` on the command's stdin: for contents that must
+/// not show in the process list. Closing stdin is what ends the data, so the
+/// remote side runs without the supervisor, and the command must finish alone.
+pub async fn query_with_input(
+    target: &Target,
+    invocation: &Invocation,
+    input: Vec<u8>,
+) -> Result<String, String> {
+    let command = match target {
+        Target::Local => invocation.command(target)?.0,
+        Target::Ssh {
+            destination,
+            ssh_port,
+        } => {
+            check_destination(destination)?;
+            let mut command = Command::new("ssh");
+            command.args(ssh_options(destination, *ssh_port));
+            command.arg(format!("exec {}", remote_words(invocation)));
+            command
+        }
+    };
+    run(command, Some(input)).await
+}
+
+async fn output_of(command: Command) -> Result<String, String> {
+    run(command, None).await
+}
+
+async fn run(mut command: Command, input: Option<Vec<u8>>) -> Result<String, String> {
     command
         .env("NO_COLOR", "1")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    if input.is_some() {
+        command.stdin(Stdio::piped());
+    }
     #[cfg(windows)]
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
 
@@ -172,8 +203,15 @@ async fn output_of(mut command: Command) -> Result<String, String> {
     let mut child = command
         .spawn()
         .map_err(|e| format!("No se pudo ejecutar {program}: {e}"))?;
+    let mut stdin = child.stdin.take();
+    if let Some(input) = input
+        && let Some(mut pipe) = stdin.take()
+    {
+        // A command that ended early shows it in its status.
+        let _ = tokio::time::timeout(QUERY_TIMEOUT, pipe.write_all(&input)).await;
+    }
     // Held until the command ends: closing it tells the supervisor to stop.
-    let _stdin = child.stdin.take();
+    let _stdin = stdin;
     let output = tokio::time::timeout(QUERY_TIMEOUT, child.wait_with_output())
         .await
         .map_err(|_| "El comando tardó demasiado")?
@@ -462,7 +500,8 @@ fn expand_home(program: &str) -> String {
     }
 }
 
-fn ssh_arguments(destination: &str, ssh_port: Option<u16>, invocation: &Invocation) -> Vec<String> {
+/// The `ssh` arguments before the command.
+fn ssh_options(destination: &str, ssh_port: Option<u16>) -> Vec<String> {
     let mut args: Vec<String> = [
         "-T",
         "-o",
@@ -477,8 +516,13 @@ fn ssh_arguments(destination: &str, ssh_port: Option<u16>, invocation: &Invocati
     if let Some(port) = ssh_port {
         args.extend(["-p".into(), port.to_string()]);
     }
-    // ssh hands one string to the remote shell, so every word is quoted. The
-    // remote home is the one part that shell has to expand.
+    args.extend(["--".into(), destination.into()]);
+    args
+}
+
+/// The invocation as one string for the remote shell, every word quoted. The
+/// remote home is the one part that shell has to expand.
+fn remote_words(invocation: &Invocation) -> String {
     let mut words = Vec::new();
     if !invocation.env.is_empty() {
         words.push("env".into());
@@ -490,12 +534,16 @@ fn ssh_arguments(destination: &str, ssh_port: Option<u16>, invocation: &Invocati
         Some(rest) if i == 0 => format!("\"$HOME\"/{}", sh_quote(rest)),
         _ => sh_quote(a),
     }));
-    let remote = format!(
+    words.join(" ")
+}
+
+fn ssh_arguments(destination: &str, ssh_port: Option<u16>, invocation: &Invocation) -> Vec<String> {
+    let mut args = ssh_options(destination, ssh_port);
+    args.push(format!(
         "exec sh -c {} gufo-desktop {}",
         sh_quote(REMOTE_SUPERVISOR),
-        words.join(" ")
-    );
-    args.extend(["--".into(), destination.into(), remote]);
+        remote_words(invocation)
+    ));
     args
 }
 

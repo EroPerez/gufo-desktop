@@ -88,7 +88,7 @@ export interface Field {
   base64?: boolean;
 }
 
-export type Result = "transcript" | "audio" | "images" | "job" | "embeddings" | "rerank" | "json";
+export type Result = "live" | "transcript" | "audio" | "images" | "job" | "embeddings" | "rerank" | "json";
 
 export interface Task {
   id: string;
@@ -120,6 +120,11 @@ export const tasks: Task[] = [
       { name: "language", label: "Idioma", kind: "text", placeholder: "automático" },
       { name: "prompt", label: "Contexto", kind: "text", placeholder: "nombres o términos que aparecen" },
     ],
+  },
+  {
+    id: "live", group: "audio", label: "En vivo", modality: "asr",
+    path: "/v1/realtime", result: "live",
+    fields: [{ name: "language", label: "Idioma", kind: "text", placeholder: "automático" }],
   },
   {
     id: "speak", group: "audio", label: "Texto a voz", modality: "tts",
@@ -224,6 +229,22 @@ export const groupTasks = (group: Group) => tasks.filter((task) => task.group ==
 
 export type Values = Record<string, string | number | null | undefined>;
 export type Files = Record<string, Upload[]>;
+
+/** The text of each utterance, in the order they began. */
+export interface Utterance {
+  item: string;
+  text: string;
+}
+
+export function hear(heard: Utterance[], event: { type: "delta" | "text"; item: string; text: string }): Utterance[] {
+  const at = heard.findIndex((u) => u.item === event.item);
+  if (at < 0) return [...heard, { item: event.item, text: event.text }];
+  const text = event.type === "delta" ? heard[at].text + event.text : event.text;
+  return heard.map((u, i) => (i === at ? { item: event.item, text } : u));
+}
+
+export const transcriptOf = (heard: Utterance[]) =>
+  heard.map((u) => u.text.trim()).filter(Boolean).join("\n");
 
 const lines = (text: string) => text.split("\n").map((line) => line.trim()).filter(Boolean);
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRequest, cosine, decodeJson, extension, modalities, modalityOfExtension, modalityOfModel, parseTranscript, profileFor, tasks, type Group } from "./studio";
+import { hear, transcriptOf, buildRequest, cosine, decodeJson, extension, modalities, modalityOfExtension, modalityOfModel, parseTranscript, profileFor, tasks, type Group } from "./studio";
 
 const task = (group: Group, id: string) => tasks.find((t) => t.group === group && t.id === id)!;
 const wav = { field: "", name: "a.wav", mime: "audio/wav", data: "aGk=" };
@@ -75,5 +75,16 @@ describe("helpers", () => {
     expect(decodeJson(btoa(String.fromCharCode(...new TextEncoder().encode('{"a":"é"}'))))).toEqual({ a: "é" });
     expect(extension("audio/wav; rate=24000")).toBe("wav");
     expect(cosine([1, 0], [1, 0])).toBe(1);
+  });
+});
+
+describe("live transcription", () => {
+  it("adds words to their utterance and keeps the final text", () => {
+    let heard = hear([], { type: "delta", item: "a", text: "ho" });
+    heard = hear(heard, { type: "delta", item: "a", text: "la" });
+    heard = hear(heard, { type: "delta", item: "b", text: "adi" });
+    expect(transcriptOf(heard)).toBe("hola\nadi");
+    heard = hear(heard, { type: "text", item: "a", text: "Hola." });
+    expect(transcriptOf(heard)).toBe("Hola.\nadi");
   });
 });

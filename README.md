@@ -20,7 +20,8 @@ equipo remoto debe ser Linux. Por URL no se gestiona el motor: hay chat y multim
 | Extensiones | Instala (registro, carpeta o URL), actualiza y quita |
 | Servidor · gufo | Arranca y para `gufo serve`, con sus logs; se detiene al cerrar la app |
 | Servidor · strix-serve | Levanta y para el stack, instancias adicionales, componentes, estado, métricas, perfiles y logs; sigue en marcha al cerrar la app |
-| Ajustes | Ejecutables y carpetas, instrucciones de sistema y parámetros del chat, tema, diagnóstico |
+| Chat | Respuestas en Markdown; las conversaciones se guardan y se exportan a `.md` |
+| Ajustes | Ejecutables y carpetas, ficheros de strix-serve, instrucciones de sistema y parámetros del chat, tema, diagnóstico |
 
 - Los ejecutables son `gufo` y `~/.strix-serve/bin/strix-serve`; se cambian en
   Ajustes. Por SSH, si no están en el `PATH` de una sesión no interactiva,
@@ -56,6 +57,23 @@ desde «Ajustes». Docker requiere una versión de strix-serve que lo admita.
 
 No actualiza strix-serve ni la propia app.
 
+## Ficheros de strix-serve
+
+«Ajustes → Ficheros de strix-serve» edita, en este equipo o por SSH, la
+configuración de cada motor (`engines/gufo/config`, `engines/halogen/config`) y
+los perfiles (`state/profiles`), dentro de `~/.strix-serve` o `STRIX_SERVE_HOME` o, si no, `STRIX_SERVE_DIR`.
+Se aplican al volver a levantar el stack. Los secretos y ficheros que
+strix-serve genera (`state/.env`, `litellm.yaml`) no se tocan.
+
+## Conversaciones
+
+Se guardan solas, una por fichero JSON, en la carpeta de datos de la app (en
+Linux, `~/.local/share/io.github.eroperez.gufodesktop/chats`), sin cifrar.
+«Conversaciones» (`Ctrl/Cmd+H`) las abre o las borra; «Exportar .md» deja la
+actual en Descargas. Las respuestas se muestran en Markdown: el HTML que traigan
+se ve como texto, las imágenes no se cargan y los enlaces se abren en el
+navegador.
+
 ## Audio, imagen, video y más
 
 Cada modalidad es un `gufo serve <modalidad>` aparte, que carga un modelo. En
@@ -66,6 +84,7 @@ apuntando a ese puerto.
 | Vista | Tareas | Modalidad de gufo |
 |---|---|---|
 | Audio | Transcribir un archivo | `asr` |
+| Audio | Transcribir el micrófono mientras hablas | `asr` |
 | Audio | Texto a voz, con voces del modelo, descripción de voz o clonación | `tts` |
 | Audio | Música y efectos de sonido | `audio-generation` |
 | Imagen | Generar y editar (con máscara) | `image` |
@@ -78,11 +97,17 @@ apuntando a ese puerto.
   Modelos. Si no se reconoce, se elige a mano.
 - Si el servidor lo arrancó otro (por ejemplo una instancia de strix-serve en
   8081), escribe su puerto en la propia pantalla. Vacío usa el de la conexión.
-- Los resultados se guardan en la carpeta de Descargas, sin sobrescribir nada.
+- «Guardar en Descargas» guarda un resultado sin sobrescribir nada; si no lo
+  guardas, se pierde al generar otro o cerrar la app.
 - `audio-generation`, `frame-postprocess` y `object-generation` son
   experimentales en gufo y sus campos pueden cambiar.
-- No están el audio en vivo (micrófono, `/v1/realtime`), la voz en streaming ni
-  los adaptadores LoRA por petición.
+- **En vivo** usa el micrófono predeterminado y `/v1/realtime`; el servidor
+  separa las frases en las pausas. El texto aparece mientras hablas con modelos
+  que lo admiten y el idioma vacío o `en`; si no, al terminar cada frase.
+- **Texto a voz** suena mientras se genera (`/v1/audio/speech/stream`) por la
+  salida predeterminada, y al acabar queda el archivo completo. Se desactiva con
+  «Escuchar mientras se genera».
+- No están las conversaciones de voz a voz ni los adaptadores LoRA por petición.
 - En Linux, escuchar y ver resultados necesita GStreamer; el video MP4, además,
   `gstreamer1.0-libav` (lo declara el paquete `.deb`; en `.rpm` instálalo aparte).
   Sin él, el archivo se guarda igual.
@@ -115,7 +140,7 @@ ssh -o BatchMode=yes usuario@equipo true
 ## Desarrollo
 
 Requisitos: Node 22, Rust 1.89 o posterior y los
-[requisitos de Tauri](https://v2.tauri.app/start/prerequisites/) de tu sistema.
+[requisitos de Tauri](https://v2.tauri.app/start/prerequisites/) de tu sistema. En Linux, además, `libasound2-dev` para el audio.
 
 ```sh
 npm install
@@ -124,9 +149,3 @@ npm run tauri build   # instaladores del sistema actual
 npm run check && npm test
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
-
-## Pendiente
-
-- Editar desde la app los ficheros de configuración de strix-serve.
-- Guardar las conversaciones y mostrar Markdown.
-- Audio en vivo y voz en streaming.
