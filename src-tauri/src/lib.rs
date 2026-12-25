@@ -2,6 +2,8 @@ mod audio;
 mod chats;
 mod connection;
 mod container;
+#[cfg(target_os = "linux")]
+mod desktop_entry;
 mod engine;
 mod files;
 mod gufo;
@@ -471,7 +473,11 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(App::default())
-        .setup(|app| Ok(menu::install(app.handle())?))
+        .setup(|app| {
+            #[cfg(target_os = "linux")]
+            desktop_entry::register();
+            Ok(menu::install(app.handle())?)
+        })
         .invoke_handler(tauri::generate_handler![
             connect,
             disconnect,

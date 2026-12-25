@@ -137,6 +137,11 @@ aceptado la huella del equipo. Comprueba que esto entra sin preguntar nada:
 ssh -o BatchMode=yes usuario@equipo true
 ```
 
+En Linux, el AppImage crea su lanzador y sus iconos en `~/.local/share` al
+abrirse, para verse en el menú de aplicaciones y en la barra de tareas; si el
+paquete ya está instalado no lo hace. El propio fichero `.AppImage` lo muestra
+con icono genérico el gestor de archivos.
+
 ## Desarrollo
 
 Requisitos: Node 22, Rust 1.89 o posterior y los
