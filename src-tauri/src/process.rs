@@ -143,7 +143,11 @@ impl Invocation {
 
 /// Runs a command to the end and returns what it wrote to stdout.
 pub async fn query(target: &Target, invocation: &Invocation) -> Result<String, String> {
-    let (mut command, _) = invocation.command(target)?;
+    let (command, _) = invocation.command(target)?;
+    output_of(command).await
+}
+
+async fn output_of(mut command: Command) -> Result<String, String> {
     command
         .env("NO_COLOR", "1")
         .stdout(Stdio::piped())

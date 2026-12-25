@@ -136,16 +136,18 @@ mod unix {
 #[cfg(unix)]
 #[tokio::test]
 async fn query_returns_stdout_and_the_environment_over_the_supervisor() {
-    // The remote command line, run by a local shell as sshd would.
+    // The remote command line, run by a local shell as sshd would: stdin stays
+    // open, or the supervisor ends the command.
     let remote = Invocation {
-        argv: ["sh", "-c", "echo \"$GUFO_MODELS_DIR\""]
+        argv: ["sh", "-c", "sleep 0.2; echo \"$GUFO_MODELS_DIR\""]
             .map(String::from)
             .into(),
         env: vec![("GUFO_MODELS_DIR".into(), "/a b".into())],
     };
     let line = ssh_arguments("box", None, &remote).pop().unwrap();
-    let local = invocation(&["sh".into(), "-c".into(), line]);
-    assert_eq!(query(&Target::Local, &local).await.unwrap(), "/a b\n");
+    let mut sshd = Command::new("sh");
+    sshd.args(["-c", &line]).stdin(Stdio::piped());
+    assert_eq!(output_of(sshd).await.unwrap(), "/a b\n");
 
     let failing = invocation(&["sh", "-c", "echo nope >&2; exit 2"].map(String::from));
     let error = query(&Target::Local, &failing).await.unwrap_err();
