@@ -5,6 +5,7 @@ use std::time::Duration;
 use base64::prelude::{BASE64_STANDARD, Engine};
 use reqwest::Method;
 use reqwest::multipart::{Form, Part};
+use reqwest_websocket::{Upgrade, WebSocket};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -139,6 +140,20 @@ impl Server {
 
     fn url(&self, path: &str) -> String {
         format!("{}{path}", self.base_url)
+    }
+
+    /// Upgrades one of the live `/v1` routes to a WebSocket.
+    pub async fn socket(&self, path: &str) -> Result<WebSocket, String> {
+        let response = self
+            .http
+            .get(self.url(path))
+            .upgrade()
+            .send()
+            .await
+            .map_err(|e| format!("No se pudo abrir la conexión en vivo: {e}"))?;
+        response.into_websocket().await.map_err(|e| {
+            format!("El servidor no admite {path}: {e}. Actualiza gufo y revisa la modalidad.")
+        })
     }
 
     pub async fn status(&self) -> Status {

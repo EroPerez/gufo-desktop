@@ -138,3 +138,36 @@ export const runAction = (target: Target, backend: Backend, action: Action) =>
 export const cancelAction = (kind: EngineKind) => invoke<void>("cancel_action", { kind });
 export const actionLogs = (kind: EngineKind, after: number) =>
   invoke<LogBatch>("action_logs", { kind, after });
+
+export type LiveEvent =
+  | { type: "listening" }
+  | { type: "delta" | "text"; item: string; text: string };
+
+/** Transcribes the microphone. `cancelChat(id)` ends the recording. */
+export function transcribeLive(
+  id: number,
+  profile: Profile | null,
+  language: string,
+  onEvent: (event: LiveEvent) => void,
+): Promise<void> {
+  const channel = new Channel<LiveEvent>();
+  channel.onmessage = onEvent;
+  return invoke<void>("transcribe_live", { id, profile, language, onEvent: channel });
+}
+
+/** Plays speech while it is generated; resolves with the whole of it. */
+export function speakLive(
+  id: number,
+  profile: Profile | null,
+  request: unknown,
+  onPlaying: () => void,
+): Promise<ApiResponse> {
+  const channel = new Channel<null>();
+  channel.onmessage = () => onPlaying();
+  return invoke<ApiResponse>("speak_live", { id, profile, request, onPlaying: channel });
+}
+
+export type ConfigFile = "gufo" | "halogen" | "profiles";
+export const readConfig = (target: Target, file: ConfigFile) => invoke<string>("read_config", { target, file });
+export const writeConfig = (target: Target, file: ConfigFile, content: string) =>
+  invoke<void>("write_config", { target, file, content });

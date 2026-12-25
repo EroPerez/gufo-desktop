@@ -1,16 +1,22 @@
+mod audio;
+mod chats;
 mod connection;
 mod container;
 mod engine;
 mod files;
 mod gufo;
+mod live;
 mod menu;
 mod process;
+mod strix_files;
 mod tunnel;
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
+use base64::prelude::{BASE64_STANDARD, Engine};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, RunEvent, State};
 use tokio::sync::oneshot;
@@ -19,7 +25,9 @@ use connection::Profile;
 use container::{Container, Host, Runtime};
 use engine::{Action, Backend, Kind, Listing};
 use gufo::{ApiRequest, ApiResponse, ChatEvent, ChatOptions, Message, Server, Status};
+use live::LiveEvent;
 use process::{Invocation, LaunchConfig, LogBatch, Process, Target};
+use strix_files::ConfigFile;
 use tunnel::Tunnel;
 
 struct Session {
@@ -183,6 +191,95 @@ fn cancel_chat(app: State<'_, App>, id: u64) {
     if let Some(stop) = app.chats.lock().unwrap().remove(&id) {
         let _ = stop.send(());
     }
+}
+
+/// Transcribes the microphone until `cancel_chat` with the same id, which
+/// ends the recording and still returns the last words.
+#[tauri::command]
+async fn transcribe_live(
+    app: State<'_, App>,
+    id: u64,
+    profile: Option<Profile>,
+    language: String,
+    on_event: Channel<LiveEvent>,
+) -> Result<(), String> {
+    let (stop, stopped) = oneshot::channel();
+    app.chats.lock().unwrap().insert(id, stop);
+    let result = async {
+        let server = server_for(&app, profile).await?;
+        let (chunks, audio) = tokio::sync::mpsc::unbounded_channel();
+        let microphone = audio::record(chunks)?;
+        live::transcribe(&server, &language, microphone, audio, stopped, |event| {
+            let _ = on_event.send(event);
+        })
+        .await
+    }
+    .await;
+    app.chats.lock().unwrap().remove(&id);
+    result
+}
+
+/// Plays speech while it is generated and returns it whole.
+#[tauri::command]
+async fn speak_live(
+    app: State<'_, App>,
+    id: u64,
+    profile: Option<Profile>,
+    request: serde_json::Value,
+    on_playing: Channel<()>,
+) -> Result<ApiResponse, String> {
+    let (stop, stopped) = oneshot::channel();
+    app.chats.lock().unwrap().insert(id, stop);
+
+    let result = tokio::select! {
+        result = async {
+            let server = server_for(&app, profile).await?;
+            live::speak(&server, &request, || { let _ = on_playing.send(()); }).await
+        } => result.map(|wav| ApiResponse {
+            content_type: "audio/wav".into(),
+            body: BASE64_STANDARD.encode(wav),
+        }),
+        // Dropping the connection and the player silences it.
+        _ = stopped => Err("Cancelado".into()),
+    };
+    app.chats.lock().unwrap().remove(&id);
+    result
+}
+
+fn chats_folder(app: &AppHandle) -> Result<PathBuf, String> {
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    Ok(data.join("chats"))
+}
+
+#[tauri::command]
+fn list_chats(app: AppHandle) -> Result<Vec<chats::Summary>, String> {
+    chats::list(&chats_folder(&app)?)
+}
+
+#[tauri::command]
+fn load_chat(app: AppHandle, id: String) -> Result<serde_json::Value, String> {
+    chats::load(&chats_folder(&app)?, &id)
+}
+
+#[tauri::command]
+fn save_chat(app: AppHandle, id: String, chat: serde_json::Value) -> Result<(), String> {
+    chats::save(&chats_folder(&app)?, &id, &chat)
+}
+
+#[tauri::command]
+fn delete_chat(app: AppHandle, id: String) -> Result<(), String> {
+    chats::delete(&chats_folder(&app)?, &id)
+}
+
+#[tauri::command]
+async fn read_config(target: Target, file: ConfigFile) -> Result<String, String> {
+    process::query(&target, &strix_files::read(file)).await
+}
+
+#[tauri::command]
+async fn write_config(target: Target, file: ConfigFile, content: String) -> Result<(), String> {
+    process::query(&target, &strix_files::write(file, &content)?).await?;
+    Ok(())
 }
 
 /// Containers are only run on this machine.
@@ -360,6 +457,7 @@ async fn action_logs(app: State<'_, App>, kind: Kind, after: u64) -> Result<LogB
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .manage(App::default())
         .setup(|app| Ok(menu::install(app.handle())?))
         .invoke_handler(tauri::generate_handler![
@@ -377,7 +475,15 @@ pub fn run() {
             list,
             run_action,
             cancel_action,
-            action_logs
+            action_logs,
+            transcribe_live,
+            speak_live,
+            list_chats,
+            load_chat,
+            save_chat,
+            delete_chat,
+            read_config,
+            write_config
         ])
         .build(tauri::generate_context!())
         .expect("error while building the application")

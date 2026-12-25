@@ -1,6 +1,7 @@
 <script lang="ts">
   import { list, type EngineKind, type Target } from "./api";
   import { backend, type Settings } from "./settings";
+  import StrixFiles from "./StrixFiles.svelte";
 
   let {
     settings = $bindable(),
@@ -9,6 +10,7 @@
     ondiagnose,
     onupdate,
     onruntime,
+    onask,
   }: {
     settings: Settings;
     busy: boolean;
@@ -16,7 +18,11 @@
     ondiagnose: (kind: EngineKind) => void;
     onupdate: (kind: EngineKind) => void;
     onruntime: (runtime: "podman" | "docker") => void;
+    onask: (message: string, confirm: string) => Promise<boolean>;
   } = $props();
+
+  let files = $state<HTMLElement>();
+  export const showConfigFiles = () => files?.scrollIntoView({ block: "start" });
 
   const local = $derived(settings.connection.mode === "local");
   const contained = $derived(local && settings.engines.gufo.runtime !== "native");
@@ -107,6 +113,10 @@
       <button type="button" onclick={() => ondiagnose("strix")} disabled={busy}>Doctor</button>
       <button type="button" onclick={() => onupdate("strix")} disabled={busy}>Actualizar Gufo</button>
     </div>
+  </div>
+
+  <div bind:this={files}>
+    <StrixFiles {where} {onask} />
   </div>
 
   <div class="card">

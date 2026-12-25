@@ -1,9 +1,9 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { apiRequest, cancelChat, saveFile, type ApiResponse, type Profile, type Upload } from "./api";
+  import { apiRequest, cancelChat, saveFile, speakLive, transcribeLive, type ApiResponse, type Profile, type Upload } from "./api";
   import {
-    buildRequest, cosine, decodeJson, decodeText, extension, groupTasks, mimeType, modalityNames, parseTranscript, profileFor,
-    type Field, type Files, type Group, type Modality, type Task, type Values,
+    buildRequest, cosine, decodeJson, decodeText, extension, groupTasks, mimeType, modalityNames, parseTranscript, profileFor, hear, transcriptOf,
+    type Field, type Files, type Group, type Modality, type Task, type Utterance, type Values,
   } from "./studio";
 
   let {
@@ -12,12 +12,15 @@
     active = $bindable(),
     ports = $bindable(),
     profile,
+    recording = $bindable(false),
   }: {
     group: Group;
     title: string;
     active: string;
     ports: Partial<Record<Modality, number | null>>;
     profile: () => Profile;
+    /** Whether the microphone is open. */
+    recording?: boolean;
   } = $props();
 
   interface Output {
@@ -38,10 +41,12 @@
     ranking: { score: number; document: string }[];
     similarity: { texts: string[]; dimensions: number; rows: number[][] } | null;
     voices: string[];
+    /** Whether speech plays while it is generated. */
+    stream: boolean;
   }
 
   const blank = (): State => ({
-    values: {}, files: {}, busy: "", error: "", outputs: [], text: "", segments: [], ranking: [], similarity: null, voices: [],
+    values: {}, files: {}, busy: "", error: "", outputs: [], text: "", segments: [], ranking: [], similarity: null, voices: [], stream: true,
   });
   const tasks = $derived(groupTasks(group));
   const task = $derived(tasks.find((t) => t.id === active) ?? tasks[0]);
@@ -93,17 +98,50 @@
     };
     try {
       run.target = profileFor(profile(), ports[of.modality]);
+      if (of.result === "live") return await listen(state, run);
       const listed = decodeJson((await call({ method: "GET", path: "/v1/models" })).body);
       const request = buildRequest(of, state.values, state.files, listed.data?.[0]?.id ?? "");
       if (run.stopped) return;
       state.busy = "Generando…";
-      const reply = await call(request);
+      let reply: ApiResponse;
+      if (of.id === "speak" && state.stream) {
+        run.request = ++nextId;
+        reply = await speakLive(run.request, run.target, request.json, () => (state.busy = "Sonando…"));
+      } else reply = await call(request);
       await show(of, state, run, call, reply, request.json as Record<string, unknown> | undefined);
     } catch (cause) {
       if (!run.stopped) state.error = String(cause instanceof Error ? cause.message : cause);
     } finally {
       if (running[of.id] === run) state.busy = "";
     }
+  }
+
+  async function listen(state: State, run: { request: number; stopped: boolean; target: Profile | null }) {
+    let heard: Utterance[] = [];
+    state.busy = "Conectando…";
+    run.request = ++nextId;
+    recording = true;
+    try {
+      await transcribeLive(run.request, run.target, String(state.values.language ?? "").trim(), (event) => {
+        if (event.type === "listening") {
+          if (!run.stopped) state.busy = "Escuchando…";
+          return;
+        }
+        heard = hear(heard, event);
+        state.text = transcriptOf(heard);
+      });
+    } finally {
+      recording = false;
+    }
+  }
+
+  /** Ends the recording; the last words still arrive. */
+  async function stopListening(of: Task) {
+    const run = running[of.id];
+    if (!run) return;
+    run.stopped = true;
+    states[of.id].busy = "Terminando…";
+    await cancelChat(run.request);
   }
 
   async function show(
@@ -225,6 +263,9 @@
             </div>
           {/if}
         {/each}
+        {#if task.id === "speak"}
+          <label class="check"><input type="checkbox" bind:checked={current.stream} /> Escuchar mientras se genera</label>
+        {/if}
         <label>
           Puerto del servidor
           <input type="number" min="1" max="65535" placeholder="el de la conexión" bind:value={() => ports[task.modality] ?? null, (v) => (ports[task.modality] = v)} />
@@ -234,9 +275,13 @@
       <div class="actions">
         {#if current.busy}
           <span class="hint" role="status">{current.busy}</span>
-          <button type="button" class="danger" onclick={() => cancel(task)}>Cancelar</button>
+          {#if task.result === "live"}
+            <button type="button" class="danger" onclick={() => stopListening(task)}>Detener</button>
+          {:else}
+            <button type="button" class="danger" onclick={() => cancel(task)}>Cancelar</button>
+          {/if}
         {:else}
-          <button type="submit" class="primary">{group === "tools" ? "Ejecutar" : task.label}</button>
+          <button type="submit" class="primary">{task.result === "live" ? "Empezar a escuchar" : group === "tools" ? "Ejecutar" : task.label}</button>
         {/if}
       </div>
     </form>

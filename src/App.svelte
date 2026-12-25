@@ -5,6 +5,7 @@
   } from "./lib/api";
   import { isInstalled, isUnreviewed, parseExtensions, parseModels, type CatalogModel, type Extension } from "./lib/catalog";
   import type { Turn } from "./lib/chat";
+  import { newChatId } from "./lib/chats";
   import ChatView from "./lib/ChatView.svelte";
   import Confirm from "./lib/Confirm.svelte";
   import ConnectionView from "./lib/ConnectionView.svelte";
@@ -31,6 +32,9 @@
   let view = $state<View>("chat");
   let settings = $state(loadSettings());
   let turns = $state<Turn[]>([]);
+  let chatId = $state(newChatId());
+  let chatView = $state<ReturnType<typeof ChatView>>();
+  let settingsView = $state<ReturnType<typeof SettingsView>>();
   let activeId = $state<number | null>(null);
   let status = $state<Status | null>(null);
   let connecting = $state(false);
@@ -42,6 +46,7 @@
   /** The task on screen of each media view. */
   let tasks = $state<Record<Group, string>>({ audio: "transcribe", image: "generate", video: "generate", tools: "embeddings" });
   const studios: [Group, string][] = [["audio", "Audio"], ["image", "Imagen"], ["video", "Video"], ["tools", "Otras"]];
+  let recording = $state(false);
   let serverBusy = $state(false);
   let serverError = $state("");
   /** The task of each engine: what it is doing and what it prints. */
@@ -286,6 +291,7 @@
   function newChat() {
     if (activeId !== null) return;
     turns = [];
+    chatId = newChatId();
     view = "chat";
   }
 
@@ -307,6 +313,14 @@
   const menu: Record<string, () => void> = {
     "chat.new": newChat,
     "chat.stop": () => activeId !== null && cancelChat(activeId),
+    "chat.history": () => {
+      show("chat");
+      chatView?.toggleHistory();
+    },
+    "chat.export": () => {
+      show("chat");
+      chatView?.exportChat();
+    },
     "view.chat": () => show("chat"),
     "view.models": () => show("models"),
     "view.extensions": () => show("extensions"),
@@ -351,6 +365,11 @@
       if (log.running) onstop();
     },
     "stack.panel": () => show("server", "strix"),
+    "stack.config": async () => {
+      show("settings");
+      await tick();
+      settingsView?.showConfigFiles();
+    },
     "stack.down": () => manage("strix", { type: "down" }, "Deteniendo el stack"),
     "stack.status": stackCommand("status", "Estado del stack"),
     "stack.ps": stackCommand("ps", "Modelos levantados"),
@@ -405,6 +424,7 @@
       <button class={["item", { active: view === id }]} aria-current={view === id ? "page" : undefined} onclick={() => (view = id)}>
         <Icon name={icon} /> {text}
         {#if id === "server" && serving.length > 0}<span class="dot ok"></span>{/if}
+        {#if id === "audio" && recording}<span class="dot bad" title="Micrófono abierto"></span>{/if}
       </button>
     {/each}
 
@@ -428,11 +448,15 @@
   <main>
     <!-- All views stay mounted: a running answer keeps arriving behind them. -->
     <div class="view" hidden={view !== "chat"}>
-      <ChatView {models} settings={settings.chat} bind:turns bind:activeId />
+      <ChatView bind:this={chatView} {models} settings={settings.chat} bind:turns bind:activeId bind:chatId onask={ask} />
     </div>
     {#each studios as [group, title]}
       <div class="view" hidden={view !== group}>
-        <StudioView {group} {title} bind:active={tasks[group]} bind:ports={settings.ports} {profile} />
+        {#if group === "audio"}
+          <StudioView {group} {title} bind:active={tasks[group]} bind:ports={settings.ports} {profile} bind:recording />
+        {:else}
+          <StudioView {group} {title} bind:active={tasks[group]} bind:ports={settings.ports} {profile} />
+        {/if}
       </div>
     {/each}
     <div class="view" hidden={view !== "models"}>
@@ -502,8 +526,10 @@
     </div>
     <div class="view" hidden={view !== "settings"}>
       <SettingsView
+        bind:this={settingsView}
         bind:settings
         {where}
+        onask={ask}
         onupdate={update}
         onruntime={(runtime) => manage("strix", { type: "runtime", runtime }, `strix-serve con ${runtime}`)}
         busy={where === null || jobs.gufo.log.running || jobs.strix.log.running}
