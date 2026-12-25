@@ -61,7 +61,7 @@ No actualiza strix-serve ni la propia app.
 
 «Ajustes → Ficheros de strix-serve» edita, en este equipo o por SSH, la
 configuración de cada motor (`engines/gufo/config`, `engines/halogen/config`) y
-los perfiles (`state/profiles`), dentro de `~/.strix-serve` o `STRIX_SERVE_HOME`.
+los perfiles (`state/profiles`), dentro de `~/.strix-serve` o `STRIX_SERVE_HOME` o, si no, `STRIX_SERVE_DIR`.
 Se aplican al volver a levantar el stack. Los secretos y ficheros que
 strix-serve genera (`state/.env`, `litellm.yaml`) no se tocan.
 
@@ -97,7 +97,8 @@ apuntando a ese puerto.
   Modelos. Si no se reconoce, se elige a mano.
 - Si el servidor lo arrancó otro (por ejemplo una instancia de strix-serve en
   8081), escribe su puerto en la propia pantalla. Vacío usa el de la conexión.
-- Los resultados se guardan en la carpeta de Descargas, sin sobrescribir nada.
+- «Guardar en Descargas» guarda un resultado sin sobrescribir nada; si no lo
+  guardas, se pierde al generar otro o cerrar la app.
 - `audio-generation`, `frame-postprocess` y `object-generation` son
   experimentales en gufo y sus campos pueden cambiar.
 - **En vivo** usa el micrófono predeterminado y `/v1/realtime`; el servidor

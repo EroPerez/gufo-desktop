@@ -7,6 +7,8 @@
 
   /** A link must never replace the app with a web page. */
   function follow(event: MouseEvent) {
+    // Of the other buttons only the middle one opens; the right one is a menu.
+    if (event.type === "auxclick" && event.button !== 1) return;
     const link = (event.target as HTMLElement).closest("a");
     if (!link) return;
     event.preventDefault();

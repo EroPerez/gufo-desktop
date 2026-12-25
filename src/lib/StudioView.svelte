@@ -106,11 +106,15 @@
       let reply: ApiResponse;
       if (of.id === "speak" && state.stream) {
         run.request = ++nextId;
-        reply = await speakLive(run.request, run.target, request.json, () => (state.busy = "Sonando…"));
+        reply = await speakLive(run.request, run.target, request.json, (event) => {
+          if (event.type === "playing") state.busy = "Sonando…";
+          else state.error = event.message;
+        });
       } else reply = await call(request);
       await show(of, state, run, call, reply, request.json as Record<string, unknown> | undefined);
     } catch (cause) {
-      if (!run.stopped) state.error = String(cause instanceof Error ? cause.message : cause);
+      // Stopping to listen still wants the last words, so their failure counts.
+      if (!run.stopped || of.result === "live") state.error = String(cause instanceof Error ? cause.message : cause);
     } finally {
       if (running[of.id] === run) state.busy = "";
     }
@@ -141,6 +145,8 @@
     if (!run) return;
     run.stopped = true;
     states[of.id].busy = "Terminando…";
+    // The microphone closes at once, before the last words arrive.
+    recording = false;
     await cancelChat(run.request);
   }
 

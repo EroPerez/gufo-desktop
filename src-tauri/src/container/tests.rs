@@ -66,10 +66,9 @@ fn files_named_by_path_are_mounted() {
         .run(&host(), None, None, &arguments)
         .unwrap();
     let mounts: Vec<&String> = run.argv.iter().filter(|a| a.ends_with(":ro,z")).collect();
-    // A Windows path has a drive colon, which `-v` would read as a separator.
-    // Containers only run on Linux, so there it is simply never mounted.
+    // `-v` would read a colon, as of a Windows drive, as a separator.
     let mounted = format!("{file}:{file}:ro,z");
-    let expected: &[&String] = if cfg!(windows) { &[] } else { &[&mounted] };
+    let expected: &[&String] = if file.contains(':') { &[] } else { &[&mounted] };
     assert_eq!(mounts, expected);
 }
 

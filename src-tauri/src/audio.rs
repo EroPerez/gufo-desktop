@@ -69,9 +69,10 @@ pub fn to_pcm16(samples: &[f32]) -> impl Iterator<Item = u8> {
 }
 
 /// Runs `open` on a new thread and keeps its stream until the sender returned
-/// here is dropped.
+/// here is dropped; `closed` runs after the stream is gone.
 fn hold<S: StreamTrait>(
     open: impl FnOnce() -> Result<S, String> + Send + 'static,
+    closed: impl FnOnce() + Send + 'static,
 ) -> Result<mpsc::Sender<()>, String> {
     let (keep, dropped) = mpsc::channel::<()>();
     let (ready, opened) = mpsc::channel();
@@ -81,6 +82,7 @@ fn hold<S: StreamTrait>(
             // Fails once the sender is gone.
             let _ = dropped.recv();
             drop(stream);
+            closed();
         }
         Err(message) => {
             let _ = ready.send(Err(message));
@@ -101,6 +103,7 @@ fn input<T: SizedSample>(
     device: &cpal::Device,
     config: StreamConfig,
     chunks: channel::UnboundedSender<Vec<u8>>,
+    pending: Arc<Mutex<Vec<u8>>>,
 ) -> Result<cpal::Stream, cpal::Error>
 where
     f32: FromSample<T>,
@@ -108,12 +111,12 @@ where
     let channels = usize::from(config.channels).max(1);
     let mut resampler = Resampler::new(config.sample_rate, RATE);
     let mut samples = Vec::new();
-    let mut bytes = Vec::with_capacity(CHUNK * 2);
     device.build_input_stream(
         config,
         move |data: &[T], _| {
             samples.clear();
             resampler.push(&mono(data, channels), &mut samples);
+            let mut bytes = pending.lock().unwrap();
             bytes.extend(to_pcm16(&samples));
             while bytes.len() >= CHUNK {
                 let rest = bytes.split_off(CHUNK);
@@ -127,22 +130,31 @@ where
 
 pub fn record(chunks: channel::UnboundedSender<Vec<u8>>) -> Result<Recorder, String> {
     let fail = |e: cpal::Error| format!("No se pudo usar el micrófono: {e}");
-    let keep = hold(move || {
+    // What does not fill a chunk yet, sent when the microphone closes.
+    let pending = Arc::new(Mutex::new(Vec::new()));
+    let (rest, last) = (pending.clone(), chunks.clone());
+    let open = move || {
         let device = cpal::default_host()
             .default_input_device()
             .ok_or("No hay ningún micrófono")?;
         let supported = device.default_input_config().map_err(fail)?;
         let config = supported.config();
         let stream = match supported.sample_format() {
-            SampleFormat::I16 => input::<i16>(&device, config, chunks),
-            SampleFormat::I32 => input::<i32>(&device, config, chunks),
-            SampleFormat::U8 => input::<u8>(&device, config, chunks),
-            SampleFormat::F32 => input::<f32>(&device, config, chunks),
+            SampleFormat::I16 => input::<i16>(&device, config, chunks, pending),
+            SampleFormat::I32 => input::<i32>(&device, config, chunks, pending),
+            SampleFormat::U8 => input::<u8>(&device, config, chunks, pending),
+            SampleFormat::F32 => input::<f32>(&device, config, chunks, pending),
             other => return Err(format!("Formato de micrófono no admitido: {other}")),
         }
         .map_err(fail)?;
         stream.play().map_err(fail)?;
         Ok(stream)
+    };
+    let keep = hold(open, move || {
+        let bytes = std::mem::take(&mut *rest.lock().unwrap());
+        if !bytes.is_empty() {
+            let _ = last.send(bytes);
+        }
     })?;
     Ok(Recorder { _keep: keep })
 }
@@ -181,7 +193,7 @@ impl Player {
         let queue = Arc::new(Mutex::new(VecDeque::new()));
         let played = queue.clone();
         let (report, device_rate) = mpsc::channel();
-        let keep = hold(move || {
+        let open = move || {
             let device = cpal::default_host()
                 .default_output_device()
                 .ok_or("No hay salida de audio")?;
@@ -198,7 +210,8 @@ impl Player {
             .map_err(fail)?;
             stream.play().map_err(fail)?;
             Ok(stream)
-        })?;
+        };
+        let keep = hold(open, || {})?;
         let device_rate = device_rate.recv().map_err(|e| e.to_string())?;
         Ok(Self {
             queue,
@@ -221,19 +234,20 @@ impl Player {
         self.queue.lock().unwrap().extend(out);
     }
 
-    /// Waits until what was queued has played.
-    pub async fn drain(&self) {
+    /// Waits until what was queued has played; false if the device gave up.
+    pub async fn drain(&self) -> bool {
         let left = self.queue.lock().unwrap().len();
         // A device that stopped taking audio must not hang the caller.
         let limit = Duration::from_secs(left as u64 / u64::from(self.device_rate.max(1)) + 5);
-        let _ = tokio::time::timeout(limit, async {
+        tokio::time::timeout(limit, async {
             while !self.queue.lock().unwrap().is_empty() {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
             // What the device still holds.
             tokio::time::sleep(Duration::from_millis(200)).await;
         })
-        .await;
+        .await
+        .is_ok()
     }
 }
 

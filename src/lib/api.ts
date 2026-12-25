@@ -155,19 +155,22 @@ export function transcribeLive(
   return invoke<void>("transcribe_live", { id, profile, language, onEvent: channel });
 }
 
+export type SpeechEvent = { type: "playing" } | { type: "interrupted"; message: string };
+
 /** Plays speech while it is generated; resolves with the whole of it. */
 export function speakLive(
   id: number,
   profile: Profile | null,
   request: unknown,
-  onPlaying: () => void,
+  onEvent: (event: SpeechEvent) => void,
 ): Promise<ApiResponse> {
-  const channel = new Channel<null>();
-  channel.onmessage = () => onPlaying();
-  return invoke<ApiResponse>("speak_live", { id, profile, request, onPlaying: channel });
+  const channel = new Channel<SpeechEvent>();
+  channel.onmessage = onEvent;
+  return invoke<ApiResponse>("speak_live", { id, profile, request, onEvent: channel });
 }
 
 export type ConfigFile = "gufo" | "halogen" | "profiles";
 export const readConfig = (target: Target, file: ConfigFile) => invoke<string>("read_config", { target, file });
-export const writeConfig = (target: Target, file: ConfigFile, content: string) =>
-  invoke<void>("write_config", { target, file, content });
+/** False if the file no longer holds `expected`; null overwrites whatever is there. */
+export const writeConfig = (target: Target, file: ConfigFile, content: string, expected: string | null) =>
+  invoke<boolean>("write_config", { target, file, content, expected });

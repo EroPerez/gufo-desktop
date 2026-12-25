@@ -25,7 +25,7 @@ use connection::Profile;
 use container::{Container, Host, Runtime};
 use engine::{Action, Backend, Kind, Listing};
 use gufo::{ApiRequest, ApiResponse, ChatEvent, ChatOptions, Message, Server, Status};
-use live::LiveEvent;
+use live::{LiveEvent, SpeechEvent};
 use process::{Invocation, LaunchConfig, LogBatch, Process, Target};
 use strix_files::ConfigFile;
 use tunnel::Tunnel;
@@ -203,13 +203,19 @@ async fn transcribe_live(
     language: String,
     on_event: Channel<LiveEvent>,
 ) -> Result<(), String> {
-    let (stop, stopped) = oneshot::channel();
+    let (stop, mut stopped) = oneshot::channel();
     app.chats.lock().unwrap().insert(id, stop);
     let result = async {
-        let server = server_for(&app, profile).await?;
-        let (chunks, audio) = tokio::sync::mpsc::unbounded_channel();
-        let microphone = audio::record(chunks)?;
-        live::transcribe(&server, &language, microphone, audio, stopped, |event| {
+        // Opening a tunnel can take a while; stopping then records nothing.
+        let server = tokio::select! {
+            server = server_for(&app, profile) => server?,
+            _ = &mut stopped => return Ok(()),
+        };
+        let record = || {
+            let (chunks, audio) = tokio::sync::mpsc::unbounded_channel();
+            Ok((audio::record(chunks)?, audio))
+        };
+        live::transcribe(&server, &language, record, stopped, |event| {
             let _ = on_event.send(event);
         })
         .await
@@ -226,7 +232,7 @@ async fn speak_live(
     id: u64,
     profile: Option<Profile>,
     request: serde_json::Value,
-    on_playing: Channel<()>,
+    on_event: Channel<SpeechEvent>,
 ) -> Result<ApiResponse, String> {
     let (stop, stopped) = oneshot::channel();
     app.chats.lock().unwrap().insert(id, stop);
@@ -234,7 +240,7 @@ async fn speak_live(
     let result = tokio::select! {
         result = async {
             let server = server_for(&app, profile).await?;
-            live::speak(&server, &request, || { let _ = on_playing.send(()); }).await
+            live::speak(&server, &request, |event| { let _ = on_event.send(event); }).await
         } => result.map(|wav| ApiResponse {
             content_type: "audio/wav".into(),
             body: BASE64_STANDARD.encode(wav),
@@ -277,9 +283,15 @@ async fn read_config(target: Target, file: ConfigFile) -> Result<String, String>
 }
 
 #[tauri::command]
-async fn write_config(target: Target, file: ConfigFile, content: String) -> Result<(), String> {
-    process::query(&target, &strix_files::write(file, &content)?).await?;
-    Ok(())
+async fn write_config(
+    target: Target,
+    file: ConfigFile,
+    content: String,
+    expected: Option<String>,
+) -> Result<bool, String> {
+    let (invocation, input) = strix_files::write(file, &content, expected.as_deref())?;
+    let said = process::query_with_input(&target, &invocation, input).await?;
+    Ok(said.trim() != "conflict")
 }
 
 /// Containers are only run on this machine.

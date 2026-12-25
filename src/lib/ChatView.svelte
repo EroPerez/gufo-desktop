@@ -67,12 +67,17 @@
     if (historyOpen) refresh();
   }
 
+  let loads = 0;
+
   async function open(id: string) {
     if (activeId !== null || id === chatId) return;
+    const load = ++loads;
+    const from = chatId;
     try {
       const chat = await loadChat(id);
-      // An answer may have started while the file was read.
-      if (activeId !== null) return;
+      // While the file was read, an answer may have started, or another
+      // conversation been chosen.
+      if (activeId !== null || load !== loads || chatId !== from) return;
       turns = chat.turns;
       chatId = id;
       notice = "";

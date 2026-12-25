@@ -32,6 +32,15 @@ pub enum LiveEvent {
     Text { item: String, text: String },
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum SpeechEvent {
+    /// Sound has started.
+    Playing,
+    /// Not all of it was heard; the file is whole.
+    Interrupted { message: String },
+}
+
 async fn send(socket: &mut WebSocket, event: Value) -> Result<(), String> {
     socket
         .send(Message::Text(event.to_string()))
@@ -84,16 +93,13 @@ fn transcript(event: &Value) -> Result<Option<LiveEvent>, String> {
     })
 }
 
-/// Transcribes `audio` as it arrives, the server splitting it where the voice
-/// pauses. When `stop` resolves, `microphone` is dropped, which ends `audio`.
-pub async fn transcribe<M>(
-    server: &Server,
-    language: &str,
-    microphone: M,
-    mut audio: UnboundedReceiver<Vec<u8>>,
-    stop: impl Future,
-    mut emit: impl FnMut(LiveEvent),
-) -> Result<(), String> {
+/// A commit of less than 100 ms is refused: after stopping, that only means
+/// nothing was left to transcribe.
+fn nothing_left(message: &str) -> bool {
+    message.contains("at least 100 ms") || message.contains("buffer is empty")
+}
+
+async fn open_session(server: &Server, language: &str) -> Result<WebSocket, String> {
     let mut socket = server.socket("/v1/realtime?intent=transcription").await?;
     let mut transcription = Map::new();
     if !language.is_empty() {
@@ -111,48 +117,70 @@ pub async fn transcribe<M>(
         json!({ "type": "session.update", "session": session }),
     )
     .await?;
+    Ok(socket)
+}
+
+/// Transcribes the microphone as it records, the server splitting it where the
+/// voice pauses. `record` opens it once the server is ready. It is closed as
+/// soon as `stop` resolves, however busy the connection is, which ends the audio.
+pub async fn transcribe<M>(
+    server: &Server,
+    language: &str,
+    record: impl FnOnce() -> Result<(M, UnboundedReceiver<Vec<u8>>), String>,
+    stop: impl Future,
+    mut emit: impl FnMut(LiveEvent),
+) -> Result<(), String> {
+    let mut stop = std::pin::pin!(stop);
+    let mut socket = tokio::select! {
+        socket = open_session(server, language) => socket?,
+        _ = &mut stop => return Ok(()),
+    };
+    let (microphone, mut audio) = record()?;
     emit(LiveEvent::Listening);
 
-    let mut microphone = Some(microphone);
-    let mut stop = std::pin::pin!(stop);
-    let mut stopping = false;
-    // The server also clears the buffer of a turn that was only noise.
-    let mut after_speech = false;
-    let deadline = tokio::time::sleep(Duration::MAX);
-    tokio::pin!(deadline);
-    loop {
-        tokio::select! {
-            _ = &mut stop, if microphone.is_some() => microphone = None,
-            chunk = audio.recv(), if !stopping => match chunk {
-                Some(chunk) => {
-                    let audio = BASE64_STANDARD.encode(chunk);
-                    send(&mut socket, json!({ "type": "input_audio_buffer.append", "audio": audio })).await?;
+    let session = async {
+        let mut stopping = false;
+        // The server also clears the buffer of a turn that was only noise.
+        let mut after_speech = false;
+        loop {
+            tokio::select! {
+                chunk = audio.recv(), if !stopping => match chunk {
+                    Some(chunk) => {
+                        let audio = BASE64_STANDARD.encode(chunk);
+                        send(&mut socket, json!({ "type": "input_audio_buffer.append", "audio": audio })).await?;
+                    }
+                    // Commit what is left; `cleared` comes back once that is done.
+                    None => {
+                        stopping = true;
+                        send(&mut socket, json!({ "type": "input_audio_buffer.commit" })).await?;
+                        send(&mut socket, json!({ "type": "input_audio_buffer.clear" })).await?;
+                    }
+                },
+                message = receive(&mut socket) => {
+                    let Message::Text(text) = message? else { continue };
+                    let event = parse(&text)?;
+                    match event["type"].as_str().unwrap_or_default() {
+                        "error" if !(stopping && nothing_left(&error_of(&event))) => {
+                            return Err(error_of(&event));
+                        }
+                        "input_audio_buffer.cleared" if stopping && !after_speech => return Ok(()),
+                        kind => after_speech = kind == "input_audio_buffer.speech_stopped",
+                    }
+                    if let Some(event) = transcript(&event)? {
+                        emit(event);
+                    }
                 }
-                // Commit what is left; `cleared` comes back once that is done.
-                None => {
-                    stopping = true;
-                    deadline.as_mut().reset(tokio::time::Instant::now() + LAST_WORDS);
-                    send(&mut socket, json!({ "type": "input_audio_buffer.commit" })).await?;
-                    send(&mut socket, json!({ "type": "input_audio_buffer.clear" })).await?;
-                }
-            },
-            message = receive(&mut socket) => {
-                let Message::Text(text) = message? else { continue };
-                let event = parse(&text)?;
-                match event["type"].as_str().unwrap_or_default() {
-                    // Committing less than 100 ms is refused: nothing was left.
-                    "error" if !stopping => return Err(error_of(&event)),
-                    "input_audio_buffer.cleared" if stopping && !after_speech => return Ok(()),
-                    kind => after_speech = kind == "input_audio_buffer.speech_stopped",
-                }
-                if let Some(event) = transcript(&event)? {
-                    emit(event);
-                }
-            }
-            () = &mut deadline, if stopping => {
-                return Err("El servidor no terminó la transcripción".into());
             }
         }
+    };
+    let release = async {
+        stop.await;
+        drop(microphone);
+        tokio::time::sleep(LAST_WORDS).await;
+    };
+    tokio::select! {
+        result = session => result,
+        () = release => Err("El servidor no terminó la transcripción".into()),
     }
 }
 
@@ -173,7 +201,7 @@ fn speech_config(request: &Value) -> Result<(Value, String), String> {
 pub async fn speak(
     server: &Server,
     request: &Value,
-    mut playing: impl FnMut(),
+    mut emit: impl FnMut(SpeechEvent),
 ) -> Result<Vec<u8>, String> {
     let (config, text) = speech_config(request)?;
     let mut socket = server.socket("/v1/audio/speech/stream").await?;
@@ -190,7 +218,7 @@ pub async fn speak(
                 let player = match &mut player {
                     Some(player) => player,
                     none => {
-                        playing();
+                        emit(SpeechEvent::Playing);
                         none.insert(Player::open(rate)?)
                     }
                 };
@@ -214,9 +242,12 @@ pub async fn speak(
         }
     }
     let _ = send(&mut socket, json!({ "type": "session.close" })).await;
-    match &player {
-        Some(player) => player.drain().await,
-        None => return Err("El servidor no devolvió audio".into()),
+    let Some(player) = &player else {
+        return Err("El servidor no devolvió audio".into());
+    };
+    if !player.drain().await {
+        let message = "La salida de audio dejó de responder antes de terminar".into();
+        emit(SpeechEvent::Interrupted { message });
     }
     Ok(audio::wav(rate, &pcm))
 }
@@ -236,6 +267,13 @@ mod tests {
                     "response_format": "pcm", "stream_audio": true })
         );
         assert!(speech_config(&json!({ "voice": "ana" })).is_err());
+    }
+
+    #[test]
+    fn forgives_only_an_empty_commit() {
+        assert!(nothing_left("commit requires at least 100 ms of audio"));
+        assert!(nothing_left("the audio buffer is empty"));
+        assert!(!nothing_left("transcription queue is full"));
     }
 
     #[test]

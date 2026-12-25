@@ -75,9 +75,11 @@
     if (!loaded) return;
     const { file: name, where: target, text: read } = loaded;
     await attempt(async () => {
-      const current = await readConfig(target, name);
-      if (current !== read && !(await onask("El fichero cambió desde que lo abriste. ¿Sobrescribirlo?", "Sobrescribir"))) return;
-      await writeConfig(target, name, text);
+      // The check and the write happen in one step on the target.
+      if (!(await writeConfig(target, name, text, read))) {
+        if (!(await onask("El fichero cambió desde que lo abriste. ¿Sobrescribirlo?", "Sobrescribir"))) return;
+        await writeConfig(target, name, text, null);
+      }
       const written = await readConfig(target, name);
       loaded = { file: name, where: target, from: JSON.stringify(target), text: written };
       text = written;
