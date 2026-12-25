@@ -29,6 +29,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A failed git ls-remote below must not read as "no such tag".
+          set -o pipefail
           version=$(jq -r .version src-tauri/tauri.conf.json)
           package=$(jq -r .version package.json)
           crate=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -n 1)
@@ -91,7 +93,18 @@ jobs:
       - run: npm run build
       - run: cargo test --locked
         working-directory: src-tauri
-      - run: npm run tauri build -- ${{ matrix.args }}
+      - name: Build the installers
+        shell: bash
+        run: |
+          # On macOS runners hdiutil sometimes finds the disk image busy while
+          # the system still scans it. Everything built so far is reused.
+          attempts=1
+          [ "$RUNNER_OS" != macOS ] || attempts=3
+          for attempt in $(seq 1 "$attempts"); do
+            npm run tauri build -- ${{ matrix.args }} && exit 0
+            [ "$attempt" = "$attempts" ] || sleep 30
+          done
+          exit 1
         env:
           # Ad-hoc signature: Apple Silicon refuses to run unsigned code.
           APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && '-' || '' }}
