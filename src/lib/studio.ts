@@ -22,6 +22,55 @@ export const modalityNames: Record<Modality, string> = {
   "object-generation": "Objetos 3D",
 };
 
+/** What each extension serves, as its `extension.json` declares it. */
+const byExtension: Record<string, Modality> = {
+  deepseek41flash: "llm",
+  inkling2: "llm",
+  loom: "llm",
+  nemochonk_nano: "llm",
+  qwen: "llm",
+  qwen38_flash_next: "llm",
+  qwen4_35b_a3b: "llm",
+  embedding_gemma2: "embedding",
+  qwen3_reranker: "rerank",
+  qwen3_asr: "asr",
+  qwen3_tts: "tts",
+  qwen_image_21: "image",
+  minimax_h3: "video",
+  yue2: "audio-generation",
+  seamless_expressive: "asr",
+};
+/** Where one extension serves two things, the provider tells them apart. */
+const byProvider: Record<string, Modality> = { "seamless-m4t-v2": "asr", "seamless-m4t-v2-tts": "tts" };
+/** For a model the catalog does not list, such as a folder of weights. */
+const byName: [RegExp, Modality][] = [
+  [/embeddinggemma/, "embedding"],
+  [/qwen3-reranker/, "rerank"],
+  [/qwen3-asr/, "asr"],
+  [/qwen3-tts/, "tts"],
+  [/qwen-image/, "image"],
+  [/minimax-h3/, "video"],
+  [/yue2/, "audio-generation"],
+  [/seamless-m4t-v2-tts/, "tts"],
+  [/seamless-m4t-v2|seamless-expressive/, "asr"],
+];
+
+export const modalityOfExtension = (name: string): Modality | null => byExtension[name] ?? null;
+
+/** The modality of a model, from its catalog entry or else its name; null when
+ * neither tells, so the choice stays with whoever typed it. */
+export function modalityOfModel(
+  model: string,
+  catalog: { id: string; extension: string; provider: string }[],
+): Modality | null {
+  const id = model.trim();
+  const entry = catalog.find((m) => m.id === id);
+  const known = entry && (byProvider[entry.provider] ?? byExtension[entry.extension]);
+  if (known) return known;
+  const name = id.split(/[/\\]/).filter(Boolean).pop()?.toLowerCase() ?? "";
+  return byName.find(([pattern]) => pattern.test(name))?.[1] ?? null;
+}
+
 export type Group = "audio" | "image" | "video" | "tools";
 
 export interface Field {

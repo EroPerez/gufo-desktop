@@ -19,7 +19,7 @@
   import { backend, loadSettings, saveSettings, serveArguments, target } from "./lib/settings";
   import SettingsView from "./lib/SettingsView.svelte";
   import StudioView from "./lib/StudioView.svelte";
-  import { groupTasks, type Group, type Modality } from "./lib/studio";
+  import { groupTasks, modalityOfModel, type Group, type Modality } from "./lib/studio";
   import { getVersion } from "@tauri-apps/api/app";
   import { listen } from "@tauri-apps/api/event";
   import { onMount, tick, untrack } from "svelte";
@@ -126,6 +126,16 @@
     }
   }
 
+  /** A model was chosen in the server form: switch to the modality it is for,
+   * leaving the form it was typed into as it was. */
+  function pickModel(model: string, previous: string) {
+    const found = modalityOfModel(model, modelList.items);
+    if (!found || found === settings.modality) return;
+    settings.servers[settings.modality].model = previous;
+    settings.servers[found].model = model;
+    settings.modality = found;
+  }
+
   async function onstop() {
     serverBusy = true;
     try {
@@ -195,7 +205,8 @@
     view;
     settings.engine;
     untrack(() => {
-      if (view === "models" && !modelLists[source]) loadModels();
+      // The server view reads the catalog to know what each model is for.
+      if ((view === "models" || (view === "server" && where && settings.engine === "gufo")) && !modelLists[source]) loadModels();
       if (view === "extensions" && !extensionLists[source]) loadExtensions();
     });
   });
@@ -421,7 +432,10 @@
           onreload={loadModels}
           onrun={(action, title) => run(settings.engine, action, title)}
           onuse={(id) => {
-            if (settings.engine === "gufo") settings.servers[settings.modality].model = id;
+            if (settings.engine === "gufo") {
+              settings.modality = modalityOfModel(id, modelList.items) ?? settings.modality;
+              settings.servers[settings.modality].model = id;
+            }
             else settings.stack.model = id;
             view = "server";
           }}
@@ -456,6 +470,8 @@
         bind:stack={settings.stack}
         connection={settings.connection}
         models={installed}
+        catalog={modelList.items}
+        onmodel={pickModel}
         {log}
         visible={view === "server"}
         manageable={where !== null}

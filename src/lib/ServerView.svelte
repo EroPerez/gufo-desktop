@@ -1,11 +1,12 @@
 <script lang="ts">
   import type { Action, EngineKind } from "./api";
+  import type { CatalogModel } from "./catalog";
   import EngineSwitch from "./EngineSwitch.svelte";
   import Icon from "./Icon.svelte";
   import type { ServerLog } from "./log";
   import LogPane from "./LogPane.svelte";
   import type { ServerForm, Settings } from "./settings";
-  import { modalities, modalityNames, type Modality } from "./studio";
+  import { modalities, modalityNames, modalityOfModel, type Modality } from "./studio";
   import StackPanel from "./StackPanel.svelte";
 
   let {
@@ -16,6 +17,8 @@
     stack = $bindable(),
     connection,
     models,
+    catalog,
+    onmodel,
     log,
     visible,
     manageable,
@@ -34,6 +37,8 @@
     stack: Settings["stack"];
     connection: Settings["connection"];
     models: string[];
+    catalog: CatalogModel[];
+    onmodel: (model: string, previous: string) => void;
     log: ServerLog;
     visible: boolean;
     manageable: boolean;
@@ -45,6 +50,10 @@
     onrun: (action: Action, title: string) => void;
     onask: (message: string, confirm: string) => Promise<boolean>;
   } = $props();
+
+  /** The model before it was edited, to restore if the edit belongs elsewhere. */
+  let previous = "";
+  const detected = $derived(modalityOfModel(form.model, catalog));
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -82,8 +91,11 @@
       <fieldset disabled={log.running || busy || !manageable}>
         <label>
           Modelo
-          <input required placeholder={modality === "llm" ? "qwen4-35b-a3b-q4" : "id o carpeta del modelo"} spellcheck="false" list="installed-models" bind:value={form.model} />
+          <input required placeholder={modality === "llm" ? "qwen4-35b-a3b-q4" : "id o carpeta del modelo"} spellcheck="false" list="installed-models" bind:value={form.model} onfocus={() => (previous = form.model)} onchange={() => onmodel(form.model, previous)} />
         </label>
+        {#if detected && detected !== modality}
+          <p class="error" role="alert">Este modelo es de «{modalityNames[detected]}», no de «{modalityNames[modality]}».</p>
+        {/if}
         <datalist id="installed-models">
           {#each models as id}<option value={id}></option>{/each}
         </datalist>

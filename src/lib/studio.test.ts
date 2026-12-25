@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRequest, cosine, decodeJson, extension, modalities, parseTranscript, profileFor, tasks, type Group } from "./studio";
+import { buildRequest, cosine, decodeJson, extension, modalities, modalityOfExtension, modalityOfModel, parseTranscript, profileFor, tasks, type Group } from "./studio";
 
 const task = (group: Group, id: string) => tasks.find((t) => t.group === group && t.id === id)!;
 const wav = { field: "", name: "a.wav", mime: "audio/wav", data: "aGk=" };
@@ -49,6 +49,21 @@ describe("helpers", () => {
   it("points at another port", () => {
     expect(profileFor({ mode: "local", port: 8080 }, null)).toBeNull();
     expect(profileFor({ mode: "url", baseUrl: "http://box:8080" }, 8091)).toEqual({ mode: "url", baseUrl: "http://box:8091/" });
+  });
+
+  it("knows what a model is for", () => {
+    const catalog = [
+      { id: "voz", extension: "qwen3_tts", provider: "qwen3-tts" },
+      { id: "s", extension: "seamless_m4t_v2", provider: "seamless-m4t-v2-tts" },
+      { id: "chat", extension: "qwen", provider: "qwen27-q4" },
+    ];
+    expect(modalityOfModel("voz", catalog)).toBe("tts");
+    expect(modalityOfModel("s", catalog)).toBe("tts");
+    expect(modalityOfModel("chat", catalog)).toBe("llm");
+    expect(modalityOfModel("/models/Qwen3-ASR-1.7B/", catalog)).toBe("asr");
+    expect(modalityOfModel("C:\\m\\MiniMax-H3", [])).toBe("video");
+    expect(modalityOfModel("mi-modelo.gguf", catalog)).toBeNull();
+    expect(modalityOfExtension("yue2")).toBe("audio-generation");
   });
 
   it("reads a transcript as JSON or text", () => {

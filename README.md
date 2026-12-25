@@ -49,6 +49,9 @@ apuntando a ese puerto.
 | Video | Generar, con primer y último fotograma | `video` |
 | Otras | Embeddings, reranking, decisiones, objetos 3D | `embedding`, `rerank`, `decision`, `object-generation` |
 
+- La modalidad se deduce del modelo (por su extensión en el catálogo o, si es
+  una carpeta, por su nombre) al escribirlo en Servidor o al pulsar «Usar» en
+  Modelos. Si no se reconoce, se elige a mano.
 - Si el servidor lo arrancó otro (por ejemplo una instancia de strix-serve en
   8081), escribe su puerto en la propia pantalla. Vacío usa el de la conexión.
 - Los resultados se guardan en la carpeta de Descargas, sin sobrescribir nada.
