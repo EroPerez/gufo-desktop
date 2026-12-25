@@ -58,7 +58,7 @@ button.ghost { border: 0; background: none; color: var(--muted); padding: 4px 10
 .layout { display: grid; grid-template-columns: 232px minmax(0, 1fr); height: 100vh; }
 nav { display: flex; flex-direction: column; gap: 2px; padding: 16px 12px; background: var(--side); border-right: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 18px; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
-.badge { border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; font-size: 10px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.badge { border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; font-size: 10px; font-weight: 600; letter-spacing: 0.05em; color: var(--muted); }
 nav .item { justify-content: flex-start; border: 0; border-radius: 10px; background: none; padding: 8px 10px; font-weight: 450; }
 nav .item.active { background: var(--soft); font-weight: 600; }
 nav .item .dot { margin-left: auto; }

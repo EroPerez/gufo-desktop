@@ -1,6 +1,7 @@
 mod connection;
 mod engine;
 mod gufo;
+mod menu;
 mod process;
 mod tunnel;
 
@@ -203,6 +204,7 @@ async fn action_logs(app: State<'_, App>, kind: Kind, after: u64) -> Result<LogB
 pub fn run() {
     tauri::Builder::default()
         .manage(App::default())
+        .setup(|app| Ok(menu::install(app.handle())?))
         .invoke_handler(tauri::generate_handler![
             connect,
             disconnect,
