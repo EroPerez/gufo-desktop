@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Action, EngineKind } from "./api";
+  import AvailableList from "./AvailableList.svelte";
   import type { CatalogModel } from "./catalog";
   import EngineSwitch from "./EngineSwitch.svelte";
   import Icon from "./Icon.svelte";
@@ -8,6 +9,7 @@
   import type { ServerForm, Settings } from "./settings";
   import { modalities, modalityNames, modalityOfModel, type Modality } from "./studio";
   import StackPanel from "./StackPanel.svelte";
+  import type { Listing } from "./listing";
 
   let {
     engine = $bindable(),
@@ -17,7 +19,9 @@
     stack = $bindable(),
     connection,
     models,
-    catalog,
+    listing,
+    onreload,
+    servers,
     onmodel,
     log,
     visible,
@@ -39,7 +43,16 @@
     stack: Settings["stack"];
     connection: Settings["connection"];
     models: string[];
-    catalog: CatalogModel[];
+    listing: Listing<CatalogModel>;
+    onreload: () => void;
+    /** What the «En marcha» list shows. */
+    servers: {
+      list: { modality: string; port: number; model: string; mine: boolean; starting: boolean }[];
+      stopping: number | null;
+      error: string;
+      onstop: (server: { modality: string; port: number; model: string; mine: boolean }) => void;
+      onstartmodel: (model: string, modality: Modality) => void;
+    };
     onmodel: (model: string, previous: string) => void;
     log: ServerLog;
     visible: boolean;
@@ -57,7 +70,27 @@
 
   /** The model before it was edited, to restore if the edit belongs elsewhere. */
   let previous = "";
+  const catalog = $derived(listing.items);
   const detected = $derived(modalityOfModel(form.model, catalog));
+
+  const name = (modality: string) => modalityNames[modality as Modality] ?? modality;
+
+  /** The installed models that can be started. */
+  const available = $derived(
+    models.map((id) => {
+      const found = modalityOfModel(id, catalog);
+      return {
+        id,
+        detail: found ? modalityNames[found] : "",
+        label: "Arrancar",
+        blocked: !found
+          ? "Modalidad desconocida: úsalo en el formulario"
+          : running.includes(found)
+            ? `Ya hay un servidor de «${modalityNames[found]}»: deténlo primero`
+            : "",
+      };
+    }),
+  );
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -83,6 +116,27 @@
   </p>
 
   {#if engine === "gufo"}
+    <div class="card">
+      <h3>En marcha</h3>
+      <ul class="switches">
+        {#each servers.list as server (`${server.port}-${server.modality}`)}
+          <li>
+            <span><span class={["dot", server.starting ? "wait" : "ok"]}></span> {name(server.modality)} · puerto {server.port} <small>{server.model}</small></span>
+            <span class="hint">{server.starting ? "arrancando" : server.mine ? "desde la app" : "externo"}</span>
+            <button type="button" class="danger" onclick={() => servers.onstop(server)} disabled={servers.stopping !== null || !manageable}>
+              <Icon name="stop" /> {servers.stopping === server.port ? "Deteniendo…" : "Detener"}
+            </button>
+          </li>
+        {:else}
+          <li><span class="hint">No hay ningún servidor en marcha.</span></li>
+        {/each}
+      </ul>
+      {#if servers.error}<p class="error" role="alert">{servers.error}</p>{/if}
+    </div>
+    <AvailableList items={available} loading={listing.loading} error={listing.error} busy={busy || !manageable} {onreload} onstart={(id) => {
+      const found = modalityOfModel(id, catalog);
+      if (found) servers.onstartmodel(id, found);
+    }} />
     <form class="card" onsubmit={submit}>
       <label class="modality">
         Modalidad
@@ -142,6 +196,10 @@
     <StackPanel
       bind:form={stack}
       {models}
+      {catalog}
+      loading={listing.loading}
+      listError={listing.error}
+      {onreload}
       busy={jobBusy || !manageable}
       {onrun}
       {onask}

@@ -1,13 +1,20 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { openLink, type Action } from "./api";
+  import AvailableList from "./AvailableList.svelte";
+  import type { CatalogModel } from "./catalog";
   import Icon from "./Icon.svelte";
   import type { Settings } from "./settings";
-  import { parseStack, services, stackHost, type StackState } from "./stack";
+  import { instanceOf, parseStack, services, stackHost, type Service, type StackState } from "./stack";
+  import { modalityNames, modalityOfModel } from "./studio";
 
   let {
     form = $bindable(),
     models,
+    catalog,
+    loading,
+    listError,
+    onreload,
     busy,
     onrun,
     onask,
@@ -18,6 +25,10 @@
   }: {
     form: Settings["stack"];
     models: string[];
+    catalog: CatalogModel[];
+    loading: boolean;
+    listError: string;
+    onreload: () => void;
     busy: boolean;
     onrun: (action: Action, title: string) => void;
     onask: (message: string, confirm: string) => Promise<boolean>;
@@ -60,6 +71,49 @@
       clearTimeout(timer);
     };
   });
+
+  const engineUp = $derived(live?.up.has("stack-gufo") ?? false);
+  /** The installed models that are not being served. */
+  const available = $derived(
+    models
+      .filter((id) => !live?.models.some((m) => m.active && instanceOf(m.name).model === id))
+      .map((id) => {
+        const modality = modalityOfModel(id, catalog);
+        // Without the engine up, `up` starts it, and only with a chat model.
+        const blocked = !live
+          ? "No se sabe qué hay en marcha"
+          : !modality
+            ? "Modalidad desconocida: añádelo abajo"
+            : !engineUp && modality !== "llm"
+              ? "Levanta antes un modelo de chat"
+              : "";
+        return {
+          id,
+          detail: modality ? modalityNames[modality] : "",
+          label: engineUp ? "Añadir" : "Levantar",
+          blocked,
+        };
+      }),
+  );
+
+  function start(id: string) {
+    const modality = modalityOfModel(id, catalog);
+    if (!modality) return;
+    if (engineUp) onrun({ type: "add", modality, model: id, context: "" }, `Añadiendo ${id}`);
+    else onrun({ type: "up", model: id, context: "", halogen: false, force: form.force }, `Levantando ${id}`);
+  }
+
+  async function stop(service: Service) {
+    if (!service.stop) return;
+    const { action, label } = service.stop;
+    const message =
+      action.type === "down"
+        ? "Se detendrá todo el stack, con sus modelos y componentes."
+        : action.type === "switch"
+          ? `${service.label} se apagará y no volverá a levantarse hasta que lo enciendas.`
+          : `Se quitará ${service.id}; las demás instancias se reinician.`;
+    if (await onask(message, label)) onrun(action, `${label}: ${service.label}`);
+  }
 
   /** Whether a switch is on, when the status tells. */
   function isOn(setting: string): boolean | null {
@@ -136,6 +190,9 @@
           {:else}
             <span class="hint">{service.up ? "en marcha" : "parado"}</span>
           {/if}
+          {#if service.stop}
+            <button type="button" class="danger" onclick={() => stop(service)} disabled={busy}>{service.stop.label}</button>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -144,6 +201,8 @@
     {/if}
   {/if}
 </div>
+
+<AvailableList items={available} {loading} error={listError} {busy} {onreload} onstart={start} />
 
 <div class="card">
   <h3>Estado</h3>

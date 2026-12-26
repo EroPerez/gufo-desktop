@@ -74,6 +74,8 @@ export interface LogBatch {
 export const startServer = (target: Target, config: LaunchConfig) =>
   invoke<void>("start_server", { target, config });
 export const stopServer = (modality: string) => invoke<void>("stop_server", { modality });
+/** Stops a server the app has no process of. */
+export const stopExternal = (target: Target, port: number) => invoke<void>("stop_external", { target, port });
 export const serverLogs = (modality: string, after: number) =>
   invoke<LogBatch>("server_logs", { modality, after });
 export const runningServers = () => invoke<string[]>("running_servers");
