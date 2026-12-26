@@ -8,10 +8,12 @@ use crate::process::Invocation;
 const SCRIPT: &str = r#"port=$1
 fail() { echo "$1" >&2; exit 1; }
 strix() { fail "Lo sirve strix-serve: detenlo desde la pestaña strix-serve"; }
-# Whether the command, one argument per line, is `gufo serve`.
+# Whether the command, one argument per line, is `gufo serve`. A newline
+# inside an argument must not make it look like two.
 gufo_serve() {
   { IFS= read -r program; IFS= read -r command; } || return 1
-  case "${program##*/}" in gufo|.gufo-wrapped) [ "$command" = serve ] ;; *) return 1 ;; esac
+  program=${program#\"} command=${command#\"}
+  case "${program##*/}" in gufo|gufo\"|.gufo-wrapped|.gufo-wrapped\") [ "${command%\"}" = serve ] ;; *) return 1 ;; esac
 }
 # Only what answers on 127.0.0.1, which is where the server was found.
 for rt in podman docker; do
@@ -20,7 +22,7 @@ for rt in podman docker; do
     $0 ~ "(^| )(127[.]0[.]0[.]1|0[.]0[.]0[.]0|\\[?::\\]?):" port "->" { print $1; exit }')
   [ -n "$name" ] || continue
   case "$name" in stack-*) strix ;; esac
-  "$rt" inspect --format '{{println .Path}}{{range .Args}}{{println .}}{{end}}' "$name" | gufo_serve ||
+  "$rt" inspect --format '{{println (json .Path)}}{{range .Args}}{{println (json .)}}{{end}}' "$name" | gufo_serve ||
     fail "El contenedor $name, que usa el puerto $port, no ejecuta «gufo serve»"
   "$rt" stop "$name" >/dev/null
   exit
@@ -31,7 +33,7 @@ pids=$(ss -Hltnp "sport = :$port" |
   grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u)
 [ -n "$pids" ] || fail "No veo qué proceso usa el puerto $port: quizá sea de otro usuario"
 for pid in $pids; do
-  tr '\0' '\n' </proc/"$pid"/cmdline | gufo_serve || fail "El puerto $port no lo usa «gufo serve»"
+  tr '\n\0' ' \n' </proc/"$pid"/cmdline | gufo_serve || fail "El puerto $port no lo usa «gufo serve»"
   grep -q '/stack-' /proc/"$pid"/cgroup 2>/dev/null && strix
 done
 alive() {
