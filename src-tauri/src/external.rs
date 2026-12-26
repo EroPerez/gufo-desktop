@@ -15,11 +15,12 @@ gufo_serve() {
   program=${program#\"} command=${command#\"}
   case "${program##*/}" in gufo|gufo\"|.gufo-wrapped|.gufo-wrapped\") [ "${command%\"}" = serve ] ;; *) return 1 ;; esac
 }
-# Only what answers on 127.0.0.1, which is where the server was found.
+# Only what answers on 127.0.0.1, which is where the server was found: `[::]`
+# is IPv6 alone, while `*` takes both.
 for rt in podman docker; do
   command -v "$rt" >/dev/null 2>&1 || continue
   name=$("$rt" ps --format '{{.Names}} {{.Ports}}' 2>/dev/null | awk -v port="$port" '
-    $0 ~ "(^| )(127[.]0[.]0[.]1|0[.]0[.]0[.]0|\\[?::\\]?):" port "->" { print $1; exit }')
+    $0 ~ "(^| )(127[.]0[.]0[.]1|0[.]0[.]0[.]0):" port "->" { print $1; exit }')
   [ -n "$name" ] || continue
   case "$name" in stack-*) strix ;; esac
   "$rt" inspect --format '{{println (json .Path)}}{{range .Args}}{{println (json .)}}{{end}}' "$name" | gufo_serve ||
@@ -29,7 +30,7 @@ for rt in podman docker; do
 done
 command -v ss >/dev/null 2>&1 || fail "Falta «ss» (paquete iproute2) para saber qué usa el puerto"
 pids=$(ss -Hltnp "sport = :$port" |
-  awk -v p="$port" '$4 == "127.0.0.1:" p || $4 == "0.0.0.0:" p || $4 == "*:" p || $4 == "[::]:" p' |
+  awk -v p="$port" '$4 == "127.0.0.1:" p || $4 == "0.0.0.0:" p || $4 == "*:" p' |
   grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u)
 [ -n "$pids" ] || fail "No veo qué proceso usa el puerto $port: quizá sea de otro usuario"
 for pid in $pids; do
