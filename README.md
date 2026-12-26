@@ -139,7 +139,8 @@ ssh -o BatchMode=yes usuario@equipo true
 
 En Linux, el AppImage crea su lanzador y sus iconos en `~/.local/share` al
 abrirse, para verse en el menú de aplicaciones y en la barra de tareas; si el
-paquete ya está instalado no lo hace. El propio fichero `.AppImage` lo muestra
+paquete ya está instalado no lo hace, y al abrirse quita el que hubiera dejado
+antes un AppImage, para que no salgan dos. El propio fichero `.AppImage` lo muestra
 con icono genérico el gestor de archivos.
 
 La app detecta sola los servidores de `gufo` en marcha (puertos 8080 a 8100 y
