@@ -1,7 +1,7 @@
 <script lang="ts">
   import {
     actionLogs, cancelAction, cancelChat, connect, disconnect, getStatus, list, runAction, runningServers, serverLogs,
-    startServer, stopServer, type Action, type EngineKind, type Model, type Profile, type Status, discoverServers
+    startServer, stopServer, stopExternal, type Action, type EngineKind, type Model, type Profile, type Status, discoverServers
   } from "./lib/api";
   import { isInstalled, isUnreviewed, parseExtensions, parseModels, type CatalogModel, type Extension } from "./lib/catalog";
   import type { Turn } from "./lib/chat";
@@ -152,6 +152,50 @@
     }
   }
 
+  // The servers to list: the ones found, plus the app's own still loading.
+  let stopping = $state<number | null>(null);
+  let stopError = $state("");
+  const running = $derived.by(() => {
+    const mine = (modality: string, port: number) => serving.includes(modality) && settings.servers[modality as Modality].port === port;
+    const list = found.map((f) => ({ ...f, mine: mine(f.modality, f.port), starting: false }));
+    for (const modality of serving as Modality[]) {
+      if (list.some((s) => s.mine && s.modality === modality)) continue;
+      const { port, model } = settings.servers[modality];
+      list.push({ modality, port, model, mine: true, starting: true });
+    }
+    return list;
+  });
+
+  async function stopRunning(server: { modality: string; port: number; model: string; mine: boolean }) {
+    if (!where) return;
+    const what = `${server.model} (puerto ${server.port})`;
+    if (!server.mine && !(await ask(`La app no arrancó ${what}. ¿Detenerlo igualmente?`, "Detener"))) return;
+    stopping = server.port;
+    stopError = "";
+    try {
+      if (server.mine) await stopServer(server.modality);
+      else await stopExternal(where, server.port);
+      // A look already under way may still list it.
+      await looking;
+      await refreshServers();
+    } catch (cause) {
+      stopError = String(cause);
+    } finally {
+      stopping = null;
+    }
+  }
+
+  async function startModel(model: string, modality: Modality) {
+    const server = settings.servers[modality];
+    const taken = found.find((f) => f.port === server.port);
+    settings.modality = modality;
+    // A public name belongs to the model it was typed for.
+    if (server.model !== model) server.servedName = "";
+    server.model = model;
+    serverError = taken ? `El puerto ${server.port} lo usa ${taken.model}: detenlo o cambia el puerto.` : "";
+    if (!taken) await onstart();
+  }
+
   function ask(message: string, confirm: string): Promise<boolean> {
     return new Promise((resolve) => {
       question = {
@@ -223,8 +267,8 @@
     view;
     settings.engine;
     untrack(() => {
-      // The server view reads the catalog to know what each model is for.
-      if ((view === "models" || (view === "server" && where && settings.engine === "gufo")) && !modelLists[source]) loadModels();
+      // The server view lists the installed models, to start them.
+      if ((view === "models" || (view === "server" && where)) && !modelLists[source]) loadModels();
       if (view === "extensions" && !extensionLists[source]) loadExtensions();
     });
   });
@@ -577,7 +621,9 @@
         bind:stack={settings.stack}
         connection={settings.connection}
         models={installed}
-        catalog={modelList.items}
+        listing={modelList}
+        onreload={loadModels}
+        servers={{ list: running, stopping, error: stopError, onstop: stopRunning, onstartmodel: startModel }}
         onmodel={pickModel}
         {log}
         visible={view === "server"}

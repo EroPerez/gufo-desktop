@@ -1,3 +1,6 @@
+import type { Action } from "./api";
+import { modalities, type Modality } from "./studio";
+
 /** What `strix-serve status` says is really running. */
 export interface StackState {
   models: { name: string; active: boolean; url: string }[];
@@ -43,25 +46,46 @@ export interface Service {
   up: boolean;
   /** Empty when it cannot be opened from here or is not a page. */
   url: string;
+  /** How to stop it, when strix-serve can. */
+  stop: { action: Action; label: string } | null;
+}
+
+/** The model and modality of an additional instance: `gufo/<id>` is a chat
+ * one, the others are `gufo/<id>-<modality>`. */
+export function instanceOf(name: string): { model: string; modality: Modality } {
+  const id = name.replace(/^gufo\//, "");
+  const modality = modalities.find((m) => m !== "llm" && id.endsWith(`-${m}`));
+  return modality ? { model: id.slice(0, -modality.length - 1), modality } : { model: id, modality: "llm" };
 }
 
 export function services(state: StackState, host: string | null): Service[] {
-  const web = (id: string, label: string, container: string, port: number | null, path = "") => {
+  const web = (id: "chat" | "litellm" | "db", label: string, container: string, port: number | null, path = ""): Service => {
     const up = state.up.has(container);
-    return { id, label, up, url: up && host && port ? `http://${host}:${port}${path}` : "" };
+    const action: Action = { type: "switch", setting: id, on: false };
+    return { id, label, up, url: up && host && port ? `http://${host}:${port}${path}` : "", stop: up ? { action, label: "Apagar" } : null };
   };
   return [
     web("chat", "Chat (Open WebUI)", "stack-webui", 3000),
     web("litellm", "LiteLLM", "stack-litellm", 4000, "/ui"),
     web("db", "Base de datos", "stack-db", null),
-    ...state.models.map((m) => ({
-      id: m.name,
-      label: `API de ${m.name}`,
-      up: m.active,
-      url: m.active && host ? m.url.replace("127.0.0.1", host) : "",
-    })),
+    // The first model is the main one, which only goes down with the stack.
+    ...state.models.map((m, i): Service => {
+      const { model, modality } = instanceOf(m.name);
+      return {
+        id: m.name,
+        label: `API de ${m.name}`,
+        up: m.active,
+        url: m.active && host ? m.url.replace("127.0.0.1", host) : "",
+        stop:
+          i > 0
+            ? { action: { type: "remove", modality, model }, label: m.active ? "Detener" : "Quitar" }
+            : m.active
+              ? { action: { type: "down" }, label: "Detener todo" }
+              : null,
+      };
+    }),
     ...(state.up.has("stack-tunnel")
-      ? [{ id: "tunnel", label: "Túnel", up: true, url: state.tunnel }]
+      ? [{ id: "tunnel", label: "Túnel", up: true, url: state.tunnel, stop: null }]
       : []),
   ];
 }

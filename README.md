@@ -18,8 +18,8 @@ equipo remoto debe ser Linux. Por URL no se gestiona el motor: hay chat y multim
 |---|---|
 | Modelos | Lista el catálogo; descarga, verifica, actualiza y borra |
 | Extensiones | Instala (registro, carpeta o URL), actualiza y quita |
-| Servidor · gufo | Arranca y para `gufo serve`, con sus logs; se detiene al cerrar la app |
-| Servidor · strix-serve | Levanta y para el stack, instancias adicionales, componentes, estado, métricas, perfiles y logs; sigue en marcha al cerrar la app |
+| Servidor · gufo | Lista lo que está en marcha y lo detiene; arranca los modelos instalados, con sus logs; lo que arranca se detiene al cerrar la app |
+| Servidor · strix-serve | Levanta y para el stack, detiene cada servicio en marcha, arranca los modelos instalados, instancias adicionales, componentes, estado, métricas, perfiles y logs; sigue en marcha al cerrar la app |
 | Chat | Respuestas en Markdown; las conversaciones se guardan y se exportan a `.md` |
 | Ajustes | Ejecutables y carpetas, ficheros de strix-serve, instrucciones de sistema y parámetros del chat, tema, diagnóstico |
 
@@ -148,6 +148,12 @@ los que escribas), los haya arrancado ella, strix-serve o tú: cada uno dice en
 SSH hace falta `curl` en el otro equipo. Con strix-serve, «Servidor → En
 marcha» enseña lo que está levantado según `strix-serve status`, con enlaces al
 chat, a LiteLLM y a cada API.
+
+«En marcha» también detiene. Un `gufo serve` que la app no arrancó se para tras
+confirmarlo: su contenedor con `podman stop` o `docker stop`, o el proceso que
+ocupa el puerto (solo en Linux y con `ss`, de `iproute2`). Lo que sirve
+strix-serve se para desde su pestaña: cada instancia adicional por separado, los
+componentes apagándolos y el modelo principal junto con todo el stack.
 
 ## Desarrollo
 

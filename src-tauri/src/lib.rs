@@ -6,6 +6,7 @@ mod container;
 mod desktop_entry;
 mod discover;
 mod engine;
+mod external;
 mod files;
 mod gufo;
 mod host_env;
@@ -423,6 +424,16 @@ async fn stop_server(app: State<'_, App>, modality: String) -> Result<(), String
     Ok(())
 }
 
+/// Stops the server on `port`, however it was started.
+#[tauri::command]
+async fn stop_external(target: Target, port: u16) -> Result<(), String> {
+    if matches!(target, Target::Local) && !cfg!(target_os = "linux") {
+        return Err("Solo se pueden detener otros servidores en Linux".into());
+    }
+    process::query(&target, &external::stop(port)).await?;
+    Ok(())
+}
+
 /// Log lines from `after` on, and whether the server still runs.
 #[tauri::command]
 async fn server_logs(
@@ -524,6 +535,7 @@ pub fn run() {
             cancel_chat,
             start_server,
             stop_server,
+            stop_external,
             server_logs,
             running_servers,
             api_request,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseStack, services, stackHost } from "./stack";
+import { instanceOf, parseStack, services, stackHost } from "./stack";
 
 const output = `Motor: gufo | puerto 8080 | API http://127.0.0.1:8080/v1
 Componentes: litellm on | chat on | db off | tunnel off
@@ -24,6 +24,20 @@ describe("parseStack", () => {
       ["qwen4", true, "http://127.0.0.1:8080/v1"],
       ["gufo/qwen3-asr-asr", false, ""],
     ]);
+  });
+  it("says how to stop each service", () => {
+    const stops = services(parseStack(output + "gufo/voz-tts  activo  -  http://127.0.0.1:8082/v1 apagada"), null).map(
+      (s) => s.stop?.action,
+    );
+    expect(stops).toEqual([
+      { type: "switch", setting: "chat", on: false },
+      undefined,
+      undefined,
+      { type: "down" },
+      { type: "remove", modality: "asr", model: "qwen3-asr" },
+      { type: "remove", modality: "tts", model: "voz" },
+    ]);
+    expect(instanceOf("gufo/qwen4")).toEqual({ modality: "llm", model: "qwen4" });
   });
   it("links to another machine only when its ports are open", () => {
     expect(parseStack("stack-webui  Up 1s  0.0.0.0:3000->8080/tcp").lan).toBe(true);
