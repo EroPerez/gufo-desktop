@@ -1,6 +1,7 @@
 //! An AppImage installs nothing, so the desktop has no icon for it in the
 //! launcher or the task bar. It registers itself each time it starts, which
-//! also follows the file if it was moved.
+//! also follows the file if it was moved. Once a package is installed, that
+//! launcher would be a second one, so it is removed.
 
 use std::path::Path;
 
@@ -8,6 +9,8 @@ use std::path::Path;
 const ENTRY: &str = "applications/gufo-desktop.desktop";
 /// Where the packages put theirs; one launcher is enough.
 const INSTALLED: &str = "/usr/share/applications/Gufo Desktop.desktop";
+/// Tells the launcher written here from one the user made.
+const COMMENT: &str = "Comment=Cliente de escritorio de Gufo";
 
 const ICONS: [(&str, &[u8]); 4] = [
     ("48x48", include_bytes!("../icons/48x48.png")),
@@ -17,19 +20,47 @@ const ICONS: [(&str, &[u8]); 4] = [
 ];
 
 pub fn register() {
-    let Some(appimage) = std::env::var_os("APPIMAGE") else {
-        return;
-    };
-    let data = std::env::var_os("XDG_DATA_HOME")
+    let Some(data) = std::env::var_os("XDG_DATA_HOME")
         .filter(|d| !d.is_empty())
         .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".local").join("share")));
-    if let (Some(data), Some(appimage)) = (data, appimage.to_str())
-        && !Path::new(INSTALLED).exists()
-        && let Err(e) = write(&data, appimage)
+        .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".local").join("share")))
+    else {
+        return;
+    };
+    let done = if Path::new(INSTALLED).exists() {
+        remove(&data)
+    } else if let Some(appimage) = std::env::var_os("APPIMAGE")
+        .as_ref()
+        .and_then(|a| a.to_str())
     {
-        eprintln!("No se pudo crear el lanzador: {e}");
+        write(&data, appimage)
+    } else {
+        return;
+    };
+    if let Err(e) = done {
+        eprintln!("No se pudo actualizar el lanzador: {e}");
     }
+}
+
+/// Removes the launcher and icons an AppImage left, if they are still its own.
+fn remove(data: &Path) -> std::io::Result<()> {
+    let file = data.join(ENTRY);
+    let Ok(entry) = std::fs::read_to_string(&file) else {
+        return Ok(());
+    };
+    let ours = entry.lines().any(|l| l == COMMENT)
+        && entry
+            .lines()
+            .any(|l| l.starts_with("Exec=") && l.ends_with(".AppImage\""));
+    if !ours {
+        return Ok(());
+    }
+    // The user's icons would also hide the ones of the package.
+    for (size, _) in ICONS {
+        let icon = data.join("icons/hicolor").join(size).join("apps");
+        let _ = std::fs::remove_file(icon.join("gufo-desktop.png"));
+    }
+    std::fs::remove_file(file)
 }
 
 /// A path as an argument of `Exec`, escaped for both readings of the value.
@@ -57,7 +88,7 @@ fn write(data: &Path, appimage: &str) -> std::io::Result<()> {
         "[Desktop Entry]\n\
          Type=Application\n\
          Name=Gufo Desktop\n\
-         Comment=Cliente de escritorio de Gufo\n\
+         {COMMENT}\n\
          Exec={}\n\
          Icon=gufo-desktop\n\
          StartupWMClass=gufo-desktop\n\
@@ -87,6 +118,20 @@ mod tests {
             data.join("icons/hicolor/256x256/apps/gufo-desktop.png")
                 .is_file()
         );
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn removes_only_the_launcher_of_an_appimage() {
+        let data = std::env::temp_dir().join(format!("gufo-stale-{}", std::process::id()));
+        let icon = data.join("icons/hicolor/48x48/apps/gufo-desktop.png");
+        remove(&data).unwrap();
+        write(&data, "/home/a/Gufo.AppImage").unwrap();
+        remove(&data).unwrap();
+        assert!(!data.join(ENTRY).exists() && !icon.exists());
+        write(&data, "/opt/mio/gufo").unwrap();
+        remove(&data).unwrap();
+        assert!(data.join(ENTRY).exists() && icon.exists());
         std::fs::remove_dir_all(&data).unwrap();
     }
 }

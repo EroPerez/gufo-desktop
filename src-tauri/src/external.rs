@@ -12,8 +12,7 @@ strix() { fail "Lo sirve strix-serve: detenlo desde la pestaña strix-serve"; }
 # inside an argument must not make it look like two.
 gufo_serve() {
   { IFS= read -r program; IFS= read -r command; } || return 1
-  program=${program#\"} command=${command#\"}
-  case "${program##*/}" in gufo|gufo\"|.gufo-wrapped|.gufo-wrapped\") [ "${command%\"}" = serve ] ;; *) return 1 ;; esac
+  case "${program##*/}" in gufo|.gufo-wrapped) [ "$command" = serve ] ;; *) return 1 ;; esac
 }
 # Only what answers on 127.0.0.1, which is where the server was found: `[::]`
 # is IPv6 alone, while `*` takes both.
@@ -23,7 +22,8 @@ for rt in podman docker; do
     $0 ~ "(^| )(127[.]0[.]0[.]1|0[.]0[.]0[.]0):" port "->" { print $1; exit }')
   [ -n "$name" ] || continue
   case "$name" in stack-*) strix ;; esac
-  "$rt" inspect --format '{{println (json .Path)}}{{range .Args}}{{println (json .)}}{{end}}' "$name" | gufo_serve ||
+  "$rt" inspect --format '{{println (json .Path)}}{{range .Args}}{{println (json .)}}{{end}}' "$name" |
+    sed 's/^"\(.*\)"$/\1/' | gufo_serve ||
     fail "El contenedor $name, que usa el puerto $port, no ejecuta «gufo serve»"
   "$rt" stop "$name" >/dev/null
   exit
