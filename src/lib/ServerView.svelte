@@ -21,6 +21,7 @@
     onmodel,
     log,
     visible,
+    readStack,
     manageable,
     busy,
     jobBusy,
@@ -42,6 +43,7 @@
     onmodel: (model: string, previous: string) => void;
     log: ServerLog;
     visible: boolean;
+    readStack: () => Promise<string>;
     manageable: boolean;
     busy: boolean;
     jobBusy: boolean;
@@ -137,6 +139,16 @@
     </form>
     <LogPane {log} {visible} />
   {:else}
-    <StackPanel bind:form={stack} {models} busy={jobBusy || !manageable} {onrun} {onask} {onupdate} />
+    <StackPanel
+      bind:form={stack}
+      {models}
+      busy={jobBusy || !manageable}
+      {onrun}
+      {onask}
+      {onupdate}
+      read={readStack}
+      destination={connection.mode === "ssh" ? connection.destination : null}
+      visible={visible && manageable}
+    />
   {/if}
 </div>

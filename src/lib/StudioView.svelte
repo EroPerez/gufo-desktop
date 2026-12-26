@@ -3,6 +3,7 @@
   import { apiRequest, cancelChat, saveFile, speakLive, transcribeLive, type ApiResponse, type Profile, type Upload } from "./api";
   import {
     buildRequest, cosine, decodeJson, decodeText, extension, groupTasks, mimeType, modalityNames, parseTranscript, profileFor, hear, transcriptOf,
+    portFor, explain, type Found,
     type Field, type Files, type Group, type Modality, type Task, type Utterance, type Values,
   } from "./studio";
 
@@ -12,6 +13,8 @@
     active = $bindable(),
     ports = $bindable(),
     profile,
+    found,
+    refresh,
     recording = $bindable(false),
   }: {
     group: Group;
@@ -19,6 +22,9 @@
     active: string;
     ports: Partial<Record<Modality, number | null>>;
     profile: () => Profile;
+    /** The servers detected, and a fresh look for them. */
+    found: Found[];
+    refresh: () => Promise<Found[]>;
     /** Whether the microphone is open. */
     recording?: boolean;
   } = $props();
@@ -55,6 +61,19 @@
   const current = $derived(states[task.id]);
 
   let nextId = 1e9 + Math.floor(Math.random() * 1e9);
+  /** The port of the connection itself; none for a server given by URL. */
+  function connected(): number | null {
+    const to = profile();
+    return to.mode === "local" ? to.port : to.mode === "ssh" ? to.remotePort : null;
+  }
+  const detected = $derived(found.filter((f) => f.modality === task.modality));
+
+  /** Where the modality is served now; it looks again so nothing is stale. */
+  async function reach(modality: Modality) {
+    const now = await refresh().catch(() => found);
+    return profileFor(profile(), portFor(modality, ports[modality], now, connected()));
+  }
+
   /** What to cancel, by task. */
   const running: Record<string, { request: number; job: string; stopped: boolean; target: Profile | null }> = {};
 
@@ -75,11 +94,11 @@
     const state = current;
     state.error = "";
     try {
-      const target = profileFor(profile(), ports[task.modality]);
+      const target = await reach(task.modality);
       const reply = await apiRequest(++nextId, target, { method: "GET", path: "/v1/audio/voices" });
       state.voices = decodeJson(reply.body).voices ?? [];
     } catch (cause) {
-      state.error = String(cause);
+      state.error = explain(String(cause), task.modality);
     }
   }
 
@@ -97,7 +116,8 @@
       return apiRequest(run.request, run.target, request);
     };
     try {
-      run.target = profileFor(profile(), ports[of.modality]);
+      run.target = await reach(of.modality);
+      if (run.stopped) return;
       if (of.result === "live") return await listen(state, run);
       const listed = decodeJson((await call({ method: "GET", path: "/v1/models" })).body);
       const request = buildRequest(of, state.values, state.files, listed.data?.[0]?.id ?? "");
@@ -114,7 +134,7 @@
       await show(of, state, run, call, reply, request.json as Record<string, unknown> | undefined);
     } catch (cause) {
       // Stopping to listen still wants the last words, so their failure counts.
-      if (!run.stopped || of.result === "live") state.error = String(cause instanceof Error ? cause.message : cause);
+      if (!run.stopped || of.result === "live") state.error = explain(String(cause instanceof Error ? cause.message : cause), of.modality);
     } finally {
       if (running[of.id] === run) state.busy = "";
     }
@@ -239,7 +259,12 @@
     </div>
   </div>
   <p class="lead">
-    Necesita un servidor «{modalityNames[task.modality]}» (<code>gufo serve {task.modality}</code>): arráncalo en Servidor o indica su puerto.
+    {#if detected.length > 0}
+      <span class="dot ok"></span> Servidor «{modalityNames[task.modality]}» detectado:
+      {detected.map((f) => `${f.model} (puerto ${f.port})`).join(", ")}
+    {:else}
+      <span class="dot wait"></span> No se detecta ningún servidor «{modalityNames[task.modality]}» (<code>gufo serve {task.modality}</code>): arráncalo en Servidor o con strix-serve, o indica su puerto.
+    {/if}
   </p>
 
   {#key task.id}
@@ -274,7 +299,7 @@
         {/if}
         <label>
           Puerto del servidor
-          <input type="number" min="1" max="65535" placeholder="el de la conexión" bind:value={() => ports[task.modality] ?? null, (v) => (ports[task.modality] = v)} />
+          <input type="number" min="1" max="65535" placeholder={detected.length ? `automático (${detected[0].port})` : "automático"} bind:value={() => ports[task.modality] ?? null, (v) => (ports[task.modality] = v)} />
         </label>
       </fieldset>
       {#if current.error}<p class="error" role="alert">{current.error}</p>{/if}

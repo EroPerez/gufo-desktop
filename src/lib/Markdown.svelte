@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { openUrl } from "@tauri-apps/plugin-opener";
+  import { openLink } from "./api";
   import { isExternal, renderMarkdown } from "./markdown";
 
   let { text }: { text: string } = $props();
@@ -13,7 +13,7 @@
     if (!link) return;
     event.preventDefault();
     const href = link.getAttribute("href") ?? "";
-    if (isExternal(href)) openUrl(href);
+    if (isExternal(href)) openLink(href);
   }
 </script>
 

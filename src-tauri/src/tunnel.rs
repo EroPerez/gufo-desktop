@@ -33,6 +33,7 @@ impl Tunnel {
         #[cfg(windows)]
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
 
+        crate::host_env::restore(command.as_std_mut());
         let mut child = command
             .spawn()
             .map_err(|e| format!("No se pudo ejecutar ssh: {e}"))?;

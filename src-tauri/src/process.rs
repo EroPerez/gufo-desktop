@@ -200,6 +200,7 @@ async fn run(mut command: Command, input: Option<Vec<u8>>) -> Result<String, Str
         .get_program()
         .to_string_lossy()
         .into_owned();
+    crate::host_env::restore(command.as_std_mut());
     let mut child = command
         .spawn()
         .map_err(|e| format!("No se pudo ejecutar {program}: {e}"))?;
@@ -261,6 +262,7 @@ impl Process {
             .get_program()
             .to_string_lossy()
             .into_owned();
+        crate::host_env::restore(command.as_std_mut());
         let mut child = command
             .spawn()
             .map_err(|e| format!("No se pudo ejecutar {program}: {e}"))?;

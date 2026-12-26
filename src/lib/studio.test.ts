@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hear, transcriptOf, buildRequest, cosine, decodeJson, extension, modalities, modalityOfExtension, modalityOfModel, parseTranscript, profileFor, tasks, type Group } from "./studio";
+import { hear, transcriptOf, buildRequest, cosine, decodeJson, extension, modalities, modalityOfExtension, modalityOfModel, parseTranscript, profileFor, tasks, type Group, portFor } from "./studio";
 
 const task = (group: Group, id: string) => tasks.find((t) => t.group === group && t.id === id)!;
 const wav = { field: "", name: "a.wav", mime: "audio/wav", data: "aGk=" };
@@ -86,5 +86,18 @@ describe("live transcription", () => {
     expect(transcriptOf(heard)).toBe("hola\nadi");
     heard = hear(heard, { type: "text", item: "a", text: "Hola." });
     expect(transcriptOf(heard)).toBe("Hola.\nadi");
+  });
+});
+
+describe("portFor", () => {
+  const found = [{ port: 8081, modality: "asr", model: "a" }, { port: 8080, modality: "llm", model: "l" }];
+  it("follows the server detected", () => {
+    expect(portFor("asr", null, found, 8080)).toBe(8081);
+    expect(portFor("llm", null, found, 8080)).toBeNull();
+    expect(portFor("tts", null, found, 8080)).toBeNull();
+  });
+  it("keeps a typed port unless it is stale", () => {
+    expect(portFor("asr", 8091, found, 8080)).toBe(8081);
+    expect(portFor("tts", 9000, found, 8080)).toBe(9000);
   });
 });

@@ -295,6 +295,34 @@ export function buildRequest(task: Task, values: Values, files: Files, model: st
   return { method: "POST", path: task.path, json: body };
 }
 
+/** A gufo server that answered on a port. */
+export interface Found {
+  port: number;
+  modality: string;
+  model: string;
+}
+
+/** The port to reach a modality on: the one typed by hand unless other servers
+ * show it is stale, else wherever it was found, the connection first. Null is
+ * the connected server. */
+export function portFor(
+  modality: Modality,
+  typed: number | null | undefined,
+  found: Found[],
+  connected: number | null,
+): number | null {
+  const serving = found.filter((f) => f.modality === modality).map((f) => f.port);
+  if (typed && (serving.includes(typed) || serving.length === 0)) return typed;
+  if (connected && serving.includes(connected)) return null;
+  return serving[0] ?? null;
+}
+
+/** gufo's answer when the server asked does not have the service, explained. */
+export function explain(error: string, modality: Modality): string {
+  if (!/is not configured|no admite \/v1\/realtime/.test(error)) return error;
+  return `Ese servidor no hace «${modalityNames[modality]}». Arranca uno de esa modalidad (en Servidor o con strix-serve) y la app lo detectará.`;
+}
+
 /** The connection to use for a modality served on its own port, or null for
  * the connected server. */
 export function profileFor(profile: Profile, port: number | null | undefined): Profile | null {

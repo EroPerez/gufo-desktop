@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { Found } from "./studio";
 
 export type Profile =
   | { mode: "local"; port: number }
@@ -27,6 +28,9 @@ export type ChatEvent =
 export const connect = (profile: Profile) => invoke<Status>("connect", { profile });
 export const disconnect = () => invoke<void>("disconnect");
 export const getStatus = () => invoke<Status>("status");
+export const openLink = (url: string) => invoke<void>("open_link", { url });
+export const discoverServers = (profile: Profile, ports: number[]) =>
+  invoke<Found[]>("discover_servers", { profile, ports });
 export const cancelChat = (id: number) => invoke<void>("cancel_chat", { id });
 
 export function chat(
@@ -131,7 +135,7 @@ export type Action =
   | { type: "stack"; command: "status" | "ps" | "metrics" | "update" | "profiles" }
   | { type: "switch"; setting: "chat" | "lan" | "autostart" | "litellm" | "webui" | "db"; on: boolean };
 
-export const list = (target: Target, backend: Backend, listing: "models" | "extensions" | "version" | "runtime") =>
+export const list = (target: Target, backend: Backend, listing: "models" | "extensions" | "version" | "runtime" | "status") =>
   invoke<string>("list", { target, backend, listing });
 export const runAction = (target: Target, backend: Backend, action: Action) =>
   invoke<void>("run_action", { target, backend, action });
