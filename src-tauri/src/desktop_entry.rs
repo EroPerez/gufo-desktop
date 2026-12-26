@@ -60,7 +60,16 @@ fn remove(data: &Path) -> std::io::Result<()> {
         let icon = data.join("icons/hicolor").join(size).join("apps");
         let _ = std::fs::remove_file(icon.join("gufo-desktop.png"));
     }
+    expire_icon_cache(data);
     std::fs::remove_file(file)
+}
+
+/// GTK trusts `icon-theme.cache` until the theme's own folder is newer, which
+/// changing a file further down does not do: without this, the desktop keeps
+/// looking for icons that are gone, or misses the new ones.
+fn expire_icon_cache(data: &Path) {
+    let _ = std::fs::File::open(data.join("icons/hicolor"))
+        .and_then(|d| d.set_modified(std::time::SystemTime::now()));
 }
 
 /// A path as an argument of `Exec`, escaped for both readings of the value.
@@ -84,6 +93,7 @@ fn write(data: &Path, appimage: &str) -> std::io::Result<()> {
         std::fs::create_dir_all(&folder)?;
         std::fs::write(folder.join("gufo-desktop.png"), icon)?;
     }
+    expire_icon_cache(data);
     let entry = format!(
         "[Desktop Entry]\n\
          Type=Application\n\
@@ -127,8 +137,12 @@ mod tests {
         let icon = data.join("icons/hicolor/48x48/apps/gufo-desktop.png");
         remove(&data).unwrap();
         write(&data, "/home/a/Gufo.AppImage").unwrap();
+        let theme = std::fs::File::open(data.join("icons/hicolor")).unwrap();
+        theme.set_modified(std::time::UNIX_EPOCH).unwrap();
         remove(&data).unwrap();
         assert!(!data.join(ENTRY).exists() && !icon.exists());
+        // A newer folder is what makes GTK drop its cache.
+        assert!(theme.metadata().unwrap().modified().unwrap() > std::time::UNIX_EPOCH);
         write(&data, "/opt/mio/gufo").unwrap();
         remove(&data).unwrap();
         assert!(data.join(ENTRY).exists() && icon.exists());
