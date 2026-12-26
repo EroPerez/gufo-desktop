@@ -42,6 +42,8 @@
   let connectionError = $state("");
   /** The output of each `gufo serve` the app started, by modality. */
   let logs = $state<Partial<Record<Modality, typeof emptyLog>>>({});
+  /** Where and how each of them was started: the form may change afterwards. */
+  let launched = $state<Partial<Record<Modality, { target: string; port: number; model: string }>>>({});
   /** The modalities whose server is running. */
   let serving = $state<string[]>([]);
   /** The task on screen of each media view. */
@@ -117,6 +119,7 @@
     try {
       const config = { ...server, modality, program, modelsDir, extensionsDir, runtime, image, extraArgs: serveArguments(modality, server) };
       await startServer(where, config);
+      launched[modality] = { target: JSON.stringify(where), port: server.port, model: server.model };
       logs[modality] = { ...(logs[modality] ?? emptyLog), running: true, exit: null };
       serving = [...new Set([...serving, modality])];
       // Point the chat, or the modality's view, at the server just started.
@@ -156,11 +159,19 @@
   let stopping = $state<number | null>(null);
   let stopError = $state("");
   const running = $derived.by(() => {
-    const mine = (modality: string, port: number) => serving.includes(modality) && settings.servers[modality as Modality].port === port;
+    const here = JSON.stringify(where);
+    // A server found here is the app's only if it was started here.
+    const mine = (modality: string, port: number) => {
+      const own = launched[modality as Modality];
+      return serving.includes(modality) && own?.target === here && own.port === port;
+    };
     const list = found.map((f) => ({ ...f, mine: mine(f.modality, f.port), starting: false }));
     for (const modality of serving as Modality[]) {
-      if (list.some((s) => s.mine && s.modality === modality)) continue;
-      const { port, model } = settings.servers[modality];
+      const own = launched[modality];
+      // One started on another machine is stopped from the form below.
+      if ((own && own.target !== here) || list.some((s) => s.mine && s.modality === modality)) continue;
+      // Without a record, after a reload of the page, the form is the best guess.
+      const { port, model } = own ?? settings.servers[modality];
       list.push({ modality, port, model, mine: true, starting: true });
     }
     return list;
@@ -277,7 +288,7 @@
   function finished(type: string, ok: boolean) {
     modelLists = {};
     extensionLists = {};
-    if (view === "models") loadModels();
+    if (view === "models" || (view === "server" && where)) loadModels();
     if (view === "extensions") loadExtensions();
     if (type === "up" && ok && status?.state !== "ready") onconnect();
   }

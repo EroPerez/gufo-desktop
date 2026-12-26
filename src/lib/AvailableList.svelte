@@ -28,7 +28,9 @@
         <button type="button" onclick={() => onstart(item.id)} disabled={busy || item.blocked !== ""}><Icon name="play" /> {item.label}</button>
       </li>
     {:else}
-      <li><span class="hint">{loading ? "Cargando modelos…" : "No hay modelos instalados sin arrancar."}</span></li>
+      {#if !error}
+        <li><span class="hint">{loading ? "Cargando modelos…" : "No hay modelos instalados sin arrancar."}</span></li>
+      {/if}
     {/each}
   </ul>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
