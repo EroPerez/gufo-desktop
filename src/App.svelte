@@ -5,7 +5,7 @@
   } from "./lib/api";
   import { isInstalled, isUnreviewed, parseExtensions, parseModels, type CatalogModel, type Extension } from "./lib/catalog";
   import type { Turn } from "./lib/chat";
-  import { newChatId } from "./lib/chats";
+  import { newChatId, type Summary } from "./lib/chats";
   import ChatView from "./lib/ChatView.svelte";
   import Confirm from "./lib/Confirm.svelte";
   import ConnectionView from "./lib/ConnectionView.svelte";
@@ -35,6 +35,19 @@
   let turns = $state<Turn[]>([]);
   let chatId = $state(newChatId());
   let chatView = $state<ReturnType<typeof ChatView>>();
+  let saved = $state<Summary[]>([]);
+  /** A narrow window starts with the sidebar as an icon rail; the button still opens it. */
+  const narrow = window.matchMedia("(max-width: 760px)");
+  let collapsed = $state(narrow.matches);
+  onMount(() => {
+    const follow = () => (collapsed = narrow.matches);
+    narrow.addEventListener("change", follow);
+    return () => narrow.removeEventListener("change", follow);
+  });
+  let searching = $state(false);
+  let query = $state("");
+  let searchBox = $state<HTMLInputElement>();
+  const recents = $derived(saved.filter((c) => c.title.toLowerCase().includes(query.trim().toLowerCase())));
   let settingsView = $state<ReturnType<typeof SettingsView>>();
   let activeId = $state<number | null>(null);
   let status = $state<Status | null>(null);
@@ -428,13 +441,30 @@
   const stackCommand = (command: "status" | "ps" | "metrics" | "profiles" | "update", title: string) => () =>
     manage("strix", { type: "stack", command }, title);
 
+  async function searchChats() {
+    collapsed = false;
+    searching = true;
+    await tick();
+    searchBox?.focus();
+  }
+
+  function closeSearch() {
+    searching = false;
+    query = "";
+  }
+
+  async function openChat(id: string) {
+    view = "chat";
+    await chatView?.open(id);
+  }
+
   /** The items of the menu bar, by the id the backend sends. */
   const menu: Record<string, () => void> = {
     "chat.new": newChat,
     "chat.stop": () => activeId !== null && cancelChat(activeId),
     "chat.history": () => {
       show("chat");
-      chatView?.toggleHistory();
+      searchChats();
     },
     "chat.export": () => {
       show("chat");
@@ -521,60 +551,90 @@
 
   const nav = [
     ["chat", "Chat", "chat"],
+    ["models", "Modelos", "box"],
     ["audio", "Audio", "audio"],
     ["image", "Imagen", "image"],
     ["video", "Video", "video"],
     ["tools", "Otras", "tools"],
-    ["models", "Modelos", "box"],
-    ["extensions", "Extensiones", "puzzle"],
+  ] as const;
+  const engineNav = [
     ["server", "Servidor", "server"],
+    ["extensions", "Extensiones", "puzzle"],
     ["connection", "Conexión", "plug"],
-    ["settings", "Ajustes", "sliders"],
   ] as const;
 </script>
 
-<div class="layout">
+{#snippet item(id: View, text: string, icon: Parameters<typeof Icon>[1]["name"])}
+  <button class={["item", { active: view === id }]} aria-current={view === id ? "page" : undefined} title={text} onclick={() => (view = id)}>
+    <Icon name={icon} /> <span class="text">{text}</span>
+    {#if id === "server" && serving.length > 0}<span class="dot ok"></span>{/if}
+    {#if id === "audio" && recording}<span class="dot bad" title="Micrófono abierto"></span>{/if}
+  </button>
+{/snippet}
+
+<div class={["layout", { collapsed }]}>
   <nav>
-    <div class="brand"><img src={mark} alt="" width="28" height="28" /> gufo {#if version}<span class="badge" title="Versión">v{version}</span>{/if}</div>
-    <button class="item" onclick={newChat} disabled={activeId !== null}>
-      <Icon name="compose" /> Nuevo chat
-    </button>
-    {#each nav as [id, text, icon]}
-      <button class={["item", { active: view === id }]} aria-current={view === id ? "page" : undefined} onclick={() => (view = id)}>
-        <Icon name={icon} /> {text}
-        {#if id === "server" && serving.length > 0}<span class="dot ok"></span>{/if}
-        {#if id === "audio" && recording}<span class="dot bad" title="Micrófono abierto"></span>{/if}
+    <div class="brand">
+      <img src={mark} alt="" width="28" height="28" />
+      <span class="text name">gufo</span>
+      {#if version}<span class="badge text" title="Versión">v{version}</span>{/if}
+      <button class="icon-button toggle" aria-label={collapsed ? "Mostrar barra lateral" : "Ocultar barra lateral"} aria-expanded={!collapsed} onclick={() => (collapsed = !collapsed)}><Icon name="sidebar" /></button>
+    </div>
+
+    <div class="scroller">
+      <button class="item" title="Nuevo chat" onclick={newChat} disabled={activeId !== null}>
+        <Icon name="compose" /> <span class="text">Nuevo chat</span>
       </button>
-    {/each}
+      {#each nav as [id, text, icon]}{@render item(id, text, icon)}{/each}
+
+      <p class="section text">Motor</p>
+      {#each engineNav as [id, text, icon]}{@render item(id, text, icon)}{/each}
+
+      <div class="recents text">
+        <div class="section">
+          <span>Recientes</span>
+          <button class="icon-button" aria-label="Buscar conversaciones" aria-expanded={searching} onclick={() => (searching ? closeSearch() : searchChats())}><Icon name="search" /></button>
+        </div>
+        {#if searching}
+          <input bind:this={searchBox} type="search" placeholder="Buscar conversación" aria-label="Buscar conversación" bind:value={query} onkeydown={(e) => e.key === "Escape" && closeSearch()} />
+        {/if}
+        {#each recents as entry (entry.id)}
+          <div class={["entry", { active: view === "chat" && entry.id === chatId }]}>
+            <button class="title-button" disabled={activeId !== null && entry.id !== chatId} title={`${entry.title} · ${new Date(entry.updated).toLocaleString()}`} onclick={() => openChat(entry.id)}>{entry.title}</button>
+            <button class="icon-button remove" aria-label="Borrar {entry.title}" disabled={activeId !== null && entry.id === chatId} onclick={() => chatView?.remove(entry)}><Icon name="close" /></button>
+          </div>
+        {:else}
+          <p class="hint empty-recents">{query ? "Sin resultados." : "Tus conversaciones aparecerán aquí."}</p>
+        {/each}
+      </div>
+    </div>
 
     <div class="bottom">
       {#each kinds as kind}
         {#if jobs[kind].log.running}
-          <button class="task" onclick={() => (jobs[kind].open = true)}><span class="dot wait"></span> {jobs[kind].title}</button>
+          <button class="task" title={jobs[kind].title} onclick={() => (jobs[kind].open = true)}><span class="spinner"></span> <span class="text">{jobs[kind].title}</span></button>
         {/if}
       {/each}
-      {#if found.length > 0}
-        <ul class="found" aria-label="Servidores detectados">
-          {#each found as server (`${server.port}-${server.modality}`)}
-            <li title={server.model}><span class="dot ok"></span> {server.modality === "llm" ? "Chat" : modalityNames[server.modality as Modality] ?? server.modality} · {server.port}</li>
-          {/each}
-        </ul>
-      {/if}
-      <button class="status" onclick={() => (view = "connection")}>
-        <span class={["dot", { ok: status?.state === "ready", wait: status?.state === "loading", bad: status?.state === "offline" }]}></span>
-        <span>
-          {label}
-          {#if status?.state === "loading"}<progress value={status.progress} max="1"></progress>{/if}
-          {#if status?.state === "offline"}<small>{status.message}</small>{/if}
-        </span>
-      </button>
+      <div class="account">
+        <button class="status" title={`${label} · Conexión`} onclick={() => (view = "connection")}>
+          <span class="avatar"><Icon name="cpu" /><span class={["dot", { ok: status?.state === "ready", wait: status?.state === "loading", bad: status?.state === "offline" }]}></span></span>
+          <span class="text">
+            <strong>{label}</strong>
+            {#if status?.state === "loading"}<progress value={status.progress} max="1"></progress>
+            {:else if status?.state === "offline"}<small>{status.message}</small>
+            {:else if found.length > 0}<small title={found.map((f) => `${f.model} · ${f.port}`).join("\n")}>{found.length === 1 ? "1 servidor activo" : `${found.length} servidores activos`}</small>
+            {:else}<small>Sin servidores activos</small>{/if}
+          </span>
+        </button>
+        <button class={["icon-button", { active: view === "settings" }]} aria-label="Ajustes" title="Ajustes" onclick={() => (view = "settings")}><Icon name="gear" /></button>
+      </div>
     </div>
   </nav>
 
   <main>
     <!-- All views stay mounted: a running answer keeps arriving behind them. -->
     <div class="view" hidden={view !== "chat"}>
-      <ChatView bind:this={chatView} {models} settings={settings.chat} bind:turns bind:activeId bind:chatId onask={ask} />
+      <ChatView bind:this={chatView} {models} settings={settings.chat} bind:turns bind:activeId bind:chatId bind:saved onask={ask} onnavigate={(to) => (view = to)} />
     </div>
     {#each studios as [group, title]}
       <div class="view" hidden={view !== group}>

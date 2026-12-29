@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import { list, type EngineKind, type Target } from "./api";
   import { backend, type Settings } from "./settings";
   import StrixFiles from "./StrixFiles.svelte";
@@ -61,7 +62,7 @@
   <p class="lead">Se guardan al escribir. Las rutas son del equipo donde corre cada motor.</p>
 
   <div class="card">
-    <h3>gufo</h3>
+    <header class="card-head"><span class="badge-icon"><Icon name="cpu" /></span><div><h3>gufo</h3><p>El motor directo: ejecutable, carpetas y mantenimiento.</p></div></header>
     <fieldset>
       {#if local}
         <label>
@@ -92,7 +93,7 @@
   </div>
 
   <div class="card">
-    <h3>strix-serve</h3>
+    <header class="card-head"><span class="badge-icon"><Icon name="server" /></span><div><h3>strix-serve</h3><p>El stack en contenedores.</p></div></header>
     <fieldset>
       <label>Ejecutable <input spellcheck="false" bind:value={settings.engines.strix.program} /></label>
       <div class="row end">
@@ -120,7 +121,7 @@
   </div>
 
   <div class="card">
-    <h3>Chat</h3>
+    <header class="card-head"><span class="badge-icon"><Icon name="chat" /></span><div><h3>Chat</h3><p>Instrucciones y parámetros de las respuestas.</p></div></header>
     <fieldset>
       <label>Instrucciones del sistema <textarea rows="3" bind:value={settings.chat.system}></textarea></label>
       <div class="row">
@@ -141,7 +142,7 @@
   </div>
 
   <div class="card">
-    <h3>Apariencia</h3>
+    <header class="card-head"><span class="badge-icon"><Icon name="sun" /></span><div><h3>Apariencia</h3><p>Tema de la interfaz.</p></div></header>
     <label>
       Tema
       <select bind:value={settings.theme}>

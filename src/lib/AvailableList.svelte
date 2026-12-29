@@ -20,7 +20,7 @@
 </script>
 
 <div class="card">
-  <h3>Disponibles</h3>
+  <header class="card-head"><span class="badge-icon"><Icon name="box" /></span><div><h3>Disponibles</h3><p>Modelos descargados, listos para arrancar.</p></div></header>
   <ul class="switches">
     {#each items as item (item.id)}
       <li>

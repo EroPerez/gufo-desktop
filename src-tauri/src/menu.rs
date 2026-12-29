@@ -11,7 +11,7 @@ const SEPARATOR: Entry = ("-", "", None);
 
 const CHAT: &[Entry] = &[
     ("chat.new", "Nuevo chat", Some("CmdOrCtrl+N")),
-    ("chat.history", "Conversaciones", Some("CmdOrCtrl+H")),
+    ("chat.history", "Buscar conversaciones", Some("CmdOrCtrl+H")),
     ("chat.export", "Exportar a Markdown", None),
     ("view.chat", "Ir al chat", Some("CmdOrCtrl+1")),
     SEPARATOR,

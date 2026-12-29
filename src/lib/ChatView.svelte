@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import { cancelChat, chat, saveFile, type Model } from "./api";
   import type { Settings } from "./settings";
   import { applyEvent, emptyAnswer, history, userTurn, type Turn } from "./chat";
@@ -14,18 +14,20 @@
     turns = $bindable(),
     activeId = $bindable(),
     chatId = $bindable(),
+    saved = $bindable(),
     onask,
+    onnavigate,
   }: {
     models: Model[];
     settings: Settings["chat"];
     turns: Turn[];
     activeId: number | null;
     chatId: string;
+    saved: Summary[];
+    onnavigate: (to: "models" | "server") => void;
     onask: (message: string, confirm: string) => Promise<boolean>;
   } = $props();
 
-  let historyOpen = $state(false);
-  let saved = $state<Summary[]>([]);
   /** What happened to the last save, load or export. */
   let notice = $state("");
 
@@ -55,21 +57,17 @@
     if (!turns.length) return;
     try {
       await saveChat(id, { title: chatTitle(turns), turns: $state.snapshot(turns) });
-      if (historyOpen) await refresh();
+      await refresh();
     } catch (cause) {
       notice = String(cause);
     }
   }
 
-  export function toggleHistory() {
-    historyOpen = !historyOpen;
-    notice = "";
-    if (historyOpen) refresh();
-  }
+  onMount(() => void refresh());
 
   let loads = 0;
 
-  async function open(id: string) {
+  export async function open(id: string) {
     if (activeId !== null || id === chatId) return;
     const load = ++loads;
     const from = chatId;
@@ -88,7 +86,7 @@
     }
   }
 
-  async function remove({ id, title }: Summary) {
+  export async function remove({ id, title }: Summary) {
     if (!(await onask(`¿Borrar «${title}»? No se puede deshacer.`, "Borrar"))) return;
     if (id === chatId) {
       if (activeId !== null) return;
@@ -151,33 +149,22 @@
   }
 </script>
 
-<div class="chat-layout">
-  {#if historyOpen}
-    <aside class="history" aria-label="Conversaciones">
-      {#each saved as entry (entry.id)}
-        <div class={["entry", { active: entry.id === chatId }]}>
-          <button type="button" class="ghost title-button" disabled={activeId !== null} title={new Date(entry.updated).toLocaleString()} onclick={() => open(entry.id)}>{entry.title}</button>
-          <button type="button" class="ghost" aria-label="Borrar {entry.title}" disabled={activeId !== null && entry.id === chatId} onclick={() => remove(entry)}><Icon name="close" /></button>
-        </div>
-      {:else}
-        <p class="hint">Todavía no hay conversaciones guardadas.</p>
-      {/each}
-    </aside>
-  {/if}
-  <div class={["chat", { empty: !turns.length }]}>
+<div class={["chat", { empty: !turns.length }]}>
+  {#if turns.length || notice}
     <header class="chat-actions">
-      <button type="button" class="ghost" aria-pressed={historyOpen} onclick={toggleHistory}>Conversaciones</button>
+      <strong class="chat-title">{turns.length ? chatTitle(turns) : ""}</strong>
       {#if notice}<span class="hint" role="status">{notice}</span>{/if}
-      <button type="button" class="ghost" disabled={!turns.length} onclick={exportChat}>Exportar .md</button>
+      <button type="button" class="icon-button" aria-label="Exportar .md" title="Exportar .md" disabled={!turns.length} onclick={exportChat}><Icon name="download" /></button>
     </header>
+  {/if}
   {#if turns.length}
     <section bind:this={log} aria-live="polite">
       <div class="column">
         {#each turns as turn}
           <article class={turn.role}>
             {#if turn.reasoning}
-              <details>
-                <summary>Razonamiento</summary>
+              <details class="reasoning">
+                <summary><Icon name="brain" /> Razonamiento</summary>
                 <p>{turn.reasoning}</p>
               </details>
             {/if}
@@ -190,7 +177,7 @@
       </div>
     </section>
   {:else}
-    <h2 class="greeting"><img src={mark} alt="" width="44" height="44" /> ¿En qué te ayudo?</h2>
+    <h2 class="greeting"><img src={mark} alt="" width="42" height="42" /> ¿En qué te ayudo?</h2>
   {/if}
 
   <div class="column composer-area">
@@ -203,12 +190,25 @@
         {onkeydown}
       ></textarea>
       <div class="toolbar">
-        <select aria-label="Modelo" value={model} onchange={(e) => (chosen = e.currentTarget.value)} disabled={!models.length}>
-          {#if !models.length}<option value="">Sin modelo</option>{/if}
-          {#each models as m (m.id)}
-            <option value={m.id}>{m.id}</option>
-          {/each}
-        </select>
+        <label class={["chip", { on: settings.reasoningEffort !== "" && settings.reasoningEffort !== "none" }]} title="Esfuerzo de razonamiento">
+          <Icon name="brain" />
+          <select aria-label="Esfuerzo de razonamiento" bind:value={settings.reasoningEffort}>
+            <option value="">Razonamiento</option>
+            <option value="none">Sin razonar</option>
+            <option value="low">Bajo</option>
+            <option value="medium">Medio</option>
+            <option value="high">Alto</option>
+          </select>
+        </label>
+        <label class="chip model">
+          <Icon name="box" />
+          <select aria-label="Modelo" value={model} onchange={(e) => (chosen = e.currentTarget.value)} disabled={!models.length}>
+            {#if !models.length}<option value="">Sin modelo</option>{/if}
+            {#each models as m (m.id)}
+              <option value={m.id}>{m.id}</option>
+            {/each}
+          </select>
+        </label>
         {#if activeId !== null}
           <button type="button" class="round" aria-label="Detener" onclick={() => activeId !== null && cancelChat(activeId)}><Icon name="stop" /></button>
         {:else}
@@ -216,6 +216,11 @@
         {/if}
       </div>
     </div>
+    {#if !turns.length && !models.length}
+      <div class="starters">
+        <button type="button" onclick={() => onnavigate("models")}><Icon name="box" /> Ver modelos</button>
+        <button type="button" onclick={() => onnavigate("server")}><Icon name="play" /> Arrancar un servidor</button>
+      </div>
+    {/if}
   </div>
-</div>
 </div>

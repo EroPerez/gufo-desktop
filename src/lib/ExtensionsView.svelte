@@ -4,6 +4,7 @@
   import { isUnreviewed, type Extension } from "./catalog";
   import EngineSwitch from "./EngineSwitch.svelte";
   import type { Listing } from "./listing";
+  import Tile from "./Tile.svelte";
 
   let {
     engine = $bindable(),
@@ -68,6 +69,7 @@
       {const modality = $derived(modalityOfExtension(extension.name))}
       <li class="card">
         <div class="head">
+          <Tile name={extension.name} />
           <strong>{extension.name}</strong>
           <span class={["tag", { ok: extension.installed || extension.builtin, wait: extension.status === "needs update" }]}>
             {extension.status === "needs update"
