@@ -24,7 +24,7 @@
     activeId: number | null;
     chatId: string;
     saved: Summary[];
-    onnavigate: (to: "models" | "server") => void;
+    onnavigate: (to: "chat" | "models" | "server") => void;
     onask: (message: string, confirm: string) => Promise<boolean>;
   } = $props();
 
@@ -45,7 +45,7 @@
     if (atBottom) log.scrollTop = log.scrollHeight;
   }
 
-  async function refresh() {
+  export async function refresh() {
     try {
       saved = await listChats();
     } catch (cause) {
@@ -97,6 +97,8 @@
       await deleteChat(id);
     } catch (cause) {
       notice = String(cause);
+      // Deleting starts in the sidebar, from any view: the error shows here.
+      onnavigate("chat");
     }
     await refresh();
   }

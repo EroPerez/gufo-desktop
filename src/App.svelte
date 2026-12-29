@@ -444,6 +444,8 @@
   async function searchChats() {
     collapsed = false;
     searching = true;
+    // Retries a list that could not be read when the app started.
+    chatView?.refresh();
     await tick();
     searchBox?.focus();
   }
