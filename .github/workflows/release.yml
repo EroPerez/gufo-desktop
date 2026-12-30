@@ -68,8 +68,8 @@ jobs:
             args: --bundles deb,rpm,appimage
           - os: windows-latest
             args: --bundles nsis,msi
-          - os: macos-latest
-            args: --target universal-apple-darwin --bundles dmg
+          # macOS is left out for now: its jobs were cancelled without ever
+          # getting a runner, which kept the release from being published.
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -146,9 +146,9 @@ jobs:
         run: |
           (cd out && sha256sum -- * > ../SHA256SUMS)
           cat > notes.md <<'NOTES'
-          Instaladores para Linux (x86_64), Windows (x64) y macOS (Intel y Apple Silicon).
+          Instaladores para Linux (x86_64) y Windows (x64). Esta versión no incluye instalador de macOS.
 
-          No van firmados con un certificado de desarrollador: Windows y macOS avisan al abrirlos.
+          No van firmados con un certificado de desarrollador: Windows avisa al abrirlos.
           NOTES
           gh release create "v$VERSION" out/* SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
