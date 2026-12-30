@@ -103,14 +103,21 @@
     await refresh();
   }
 
-  export async function exportChat() {
-    if (!turns.length) return;
+  /** Saves text in Downloads and says where, or why not. */
+  async function download(name: string, content: string): Promise<boolean> {
     try {
-      const name = chatTitle(turns).replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "conversacion";
-      notice = `Exportada en ${await saveFile(`${name}.md`, encodeBase64(toMarkdown(turns)))}`;
+      notice = `Guardado en ${await saveFile(name, encodeBase64(content))}`;
+      return true;
     } catch (cause) {
       notice = String(cause);
+      return false;
     }
+  }
+
+  const slug = (title: string) => title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
+
+  export async function exportChat() {
+    if (turns.length) await download(`${slug(chatTitle(turns)) || "conversacion"}.md`, toMarkdown(turns));
   }
 
   async function send() {
@@ -171,9 +178,15 @@
               </details>
             {/if}
             {#if turn.content}
-              {#if turn.role === "assistant"}<Markdown text={turn.content} />{:else}<p>{turn.content}</p>{/if}
+              {#if turn.role === "assistant"}<Markdown text={turn.content} onsave={download} />{:else}<p>{turn.content}</p>{/if}
             {/if}
             {#if turn.note}<p class="error">{turn.note}</p>{/if}
+            {#if turn.role === "assistant" && turn.content}
+              <div class="answer-actions">
+                <button type="button" class="icon-button" aria-label="Copiar respuesta" title="Copiar respuesta" onclick={() => navigator.clipboard.writeText(turn.content)}><Icon name="copy" /></button>
+                <button type="button" class="icon-button" aria-label="Descargar respuesta (.md)" title="Descargar respuesta (.md)" onclick={() => download(`${slug(chatTitle(turns)) || "respuesta"}-respuesta.md`, turn.content)}><Icon name="download" /></button>
+              </div>
+            {/if}
           </article>
         {/each}
       </div>
