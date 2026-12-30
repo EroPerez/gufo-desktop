@@ -88,15 +88,24 @@
 
   export async function remove({ id, title }: Summary) {
     if (!(await onask(`¿Borrar «${title}»? No se puede deshacer.`, "Borrar"))) return;
+    let cleared: { turns: Turn[]; placeholder: string } | null = null;
     if (id === chatId) {
       if (activeId !== null) return;
+      // Cleared before deleting, so nothing sent meanwhile saves it again.
+      const previous = turns;
       turns = [];
       chatId = newChatId();
+      cleared = { turns: previous, placeholder: chatId };
     }
     try {
       await deleteChat(id);
     } catch (cause) {
       notice = String(cause);
+      // Still on disk: back on screen, unless something else is there by now.
+      if (cleared && chatId === cleared.placeholder && activeId === null && !turns.length) {
+        turns = cleared.turns;
+        chatId = id;
+      }
       // Deleting starts in the sidebar, from any view: the error shows here.
       onnavigate("chat");
     }
@@ -110,6 +119,16 @@
       return true;
     } catch (cause) {
       notice = String(cause);
+      return false;
+    }
+  }
+
+  async function copy(content: string): Promise<boolean> {
+    try {
+      await navigator.clipboard.writeText(content);
+      return true;
+    } catch (cause) {
+      notice = `No se pudo copiar: ${cause}`;
       return false;
     }
   }
@@ -178,12 +197,12 @@
               </details>
             {/if}
             {#if turn.content}
-              {#if turn.role === "assistant"}<Markdown text={turn.content} onsave={download} />{:else}<p>{turn.content}</p>{/if}
+              {#if turn.role === "assistant"}<Markdown text={turn.content} onsave={download} oncopy={copy} />{:else}<p>{turn.content}</p>{/if}
             {/if}
             {#if turn.note}<p class="error">{turn.note}</p>{/if}
             {#if turn.role === "assistant" && turn.content}
               <div class="answer-actions">
-                <button type="button" class="icon-button" aria-label="Copiar respuesta" title="Copiar respuesta" onclick={() => navigator.clipboard.writeText(turn.content)}><Icon name="copy" /></button>
+                <button type="button" class="icon-button" aria-label="Copiar respuesta" title="Copiar respuesta" onclick={() => copy(turn.content)}><Icon name="copy" /></button>
                 <button type="button" class="icon-button" aria-label="Descargar respuesta (.md)" title="Descargar respuesta (.md)" onclick={() => download(`${slug(chatTitle(turns)) || "respuesta"}-respuesta.md`, turn.content)}><Icon name="download" /></button>
               </div>
             {/if}
