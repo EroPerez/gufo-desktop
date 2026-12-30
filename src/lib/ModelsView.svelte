@@ -2,7 +2,9 @@
   import type { Action, EngineKind } from "./api";
   import { isInstalled, size, type CatalogModel } from "./catalog";
   import EngineSwitch from "./EngineSwitch.svelte";
+  import Icon from "./Icon.svelte";
   import type { Listing } from "./listing";
+  import Tile from "./Tile.svelte";
   import { modalityNames, modalityOfModel } from "./studio";
 
   let {
@@ -36,66 +38,102 @@
     ),
   );
 
+  let selected = $state("");
+  const current = $derived(shown.find((m) => m.id === selected) ?? shown[0]);
+
+  const labels: Record<string, string> = {
+    installed: "Descargado",
+    "update available": "Hay actualización",
+    available: "Disponible",
+    "extension not installed": "Falta la extensión",
+  };
+  const label = (status: string) => labels[status] ?? "Instalado";
+  const tone = (m: CatalogModel) => ({ ok: isInstalled(m), wait: m.status === "update available" });
+  const modalityName = (m: CatalogModel) => {
+    const found = modalityOfModel(m.id, listing.items);
+    return found ? modalityNames[found] : "";
+  };
+
   async function remove(id: string) {
     if (await onask(`¿Borrar del disco el modelo ${id}?`, "Borrar")) onrun({ type: "modelRemove", id }, `Borrando ${id}`);
   }
 </script>
 
-<div class="page wide">
+<div class="page hub">
   <div class="title">
-    <h2>Modelos</h2>
+    <div>
+      <h2>Modelos</h2>
+      <p class="lead">Los que ofrece gufo, y cuáles tienes descargados.</p>
+    </div>
     <EngineSwitch bind:engine />
   </div>
-  <p class="lead">Los que ofrece gufo, y cuáles tienes descargados.</p>
 
   <div class="filters">
-    <input type="search" placeholder="Buscar modelo" aria-label="Buscar modelo" bind:value={search} />
-    <label class="check"><input type="checkbox" bind:checked={installedOnly} /> Solo descargados</label>
+    <div class="segmented compact" role="group" aria-label="Qué modelos mostrar">
+      <button type="button" class={{ active: !installedOnly }} aria-pressed={!installedOnly} onclick={() => (installedOnly = false)}>Catálogo</button>
+      <button type="button" class={{ active: installedOnly }} aria-pressed={installedOnly} onclick={() => (installedOnly = true)}>Descargados</button>
+    </div>
+    <span class="search"><Icon name="search" /><input type="search" placeholder="Buscar modelo" aria-label="Buscar modelo" bind:value={search} /></span>
     <button type="button" onclick={() => onrun({ type: "modelUpdate" }, "Actualizando modelos")} disabled={busy || !listing.items.length}>Actualizar</button>
     <button type="button" onclick={onreload} disabled={listing.loading}>Recargar</button>
   </div>
 
   {#if listing.error}<p class="error" role="alert">{listing.error}</p>{/if}
   {#if listing.loading}<p class="hint">Cargando…</p>{/if}
-  {#if !listing.loading && !listing.error && !shown.length}<p class="hint">No hay modelos que mostrar.</p>{/if}
+  {#if !listing.loading && !listing.error && !shown.length}<p class="blank">No hay modelos que mostrar.</p>{/if}
 
-  <ul class="cards">
-    {#each shown as model (model.id)}
-      {const modality = $derived(modalityOfModel(model.id, listing.items))}
-      <li class="card">
-        <div class="head">
-          <strong>{model.id}</strong>
-          <span class={["tag", { ok: isInstalled(model), wait: model.status === "update available" }]}>
-            {model.status === "installed"
-              ? "Descargado"
-              : model.status === "update available"
-                ? "Hay actualización"
-                : model.status === "available"
-                  ? "Disponible"
-                  : model.status === "extension not installed"
-                    ? "Falta la extensión"
-                    : "Instalado"}
-          </span>
-        </div>
-        <p>{model.description}</p>
-        <p class="hint">{[modality && modalityNames[modality], size(model.bytes), model.license, model.extension].filter(Boolean).join(" · ")}</p>
+  {#if current}
+    <div class="split">
+      <ul class="rows" aria-label="Modelos">
+        {#each shown as model (model.id)}
+          <li>
+            <button type="button" class={["model-row", { active: model.id === current.id }]} aria-pressed={model.id === current.id} onclick={() => (selected = model.id)}>
+              <Tile name={model.id} />
+              <span class="what">
+                <strong>{model.id}</strong>
+                <small>{modalityName(model) || model.extension}</small>
+              </span>
+              <span class="meta">
+                <span class={["dot", tone(model)]} title={label(model.status)}></span>
+                <small>{size(model.bytes)}</small>
+              </span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+
+      <article class="detail">
+        <header>
+          <Tile name={current.id} large />
+          <div>
+            <h3>{current.id}</h3>
+            <span class={["tag", tone(current)]}>{label(current.status)}</span>
+          </div>
+        </header>
+        <p>{current.description}</p>
+        <ul class="chips">
+          {#if modalityName(current)}<li><Icon name="tools" /> {modalityName(current)}</li>{/if}
+          {#if current.bytes}<li><Icon name="server" /> {size(current.bytes)}</li>{/if}
+          {#if current.license}<li><Icon name="file" /> {current.license}</li>{/if}
+          {#if current.extension}<li><Icon name="puzzle" /> {current.extension}</li>{/if}
+        </ul>
         <div class="actions">
-          {#if model.status === "extension not installed"}
-            <button type="button" onclick={() => onextension(model.extension)} disabled={busy}>Instalar extensión</button>
-          {:else if isInstalled(model)}
-            <button type="button" class="ghost" onclick={() => remove(model.id)} disabled={busy}>Borrar</button>
-            <button type="button" class="ghost" onclick={() => onrun({ type: "modelVerify", id: model.id }, `Verificando ${model.id}`)} disabled={busy}>Verificar</button>
-            {#if model.status === "update available"}
-              <button type="button" onclick={() => onrun({ type: "modelInstall", id: model.id }, `Actualizando ${model.id}`)} disabled={busy}>Actualizar</button>
+          {#if current.status === "extension not installed"}
+            <button type="button" class="primary" onclick={() => onextension(current.extension)} disabled={busy}>Instalar extensión</button>
+          {:else if isInstalled(current)}
+            <button type="button" class="primary" onclick={() => onuse(current.id)}><Icon name="play" /> Usar</button>
+            {#if current.status === "update available"}
+              <button type="button" onclick={() => onrun({ type: "modelInstall", id: current.id }, `Actualizando ${current.id}`)} disabled={busy}>Actualizar</button>
             {/if}
-            <button type="button" class="primary" onclick={() => onuse(model.id)}>Usar</button>
-          {:else if model.downloadable}
-            <button type="button" class="primary" onclick={() => onrun({ type: "modelInstall", id: model.id }, `Descargando ${model.id}`)} disabled={busy}>Descargar</button>
+            <button type="button" onclick={() => onrun({ type: "modelVerify", id: current.id }, `Verificando ${current.id}`)} disabled={busy}>Verificar</button>
+            <button type="button" class="ghost danger" onclick={() => remove(current.id)} disabled={busy}>Borrar</button>
+          {:else if current.downloadable}
+            <button type="button" class="primary" onclick={() => onrun({ type: "modelInstall", id: current.id }, `Descargando ${current.id}`)} disabled={busy}><Icon name="download" /> Descargar</button>
           {:else}
             <span class="hint">Sin descarga: pasa la ruta de sus pesos.</span>
           {/if}
         </div>
-      </li>
-    {/each}
-  </ul>
+      </article>
+    </div>
+  {/if}
 </div>

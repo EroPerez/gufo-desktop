@@ -69,8 +69,9 @@ strix-serve genera (`state/.env`, `litellm.yaml`) no se tocan.
 
 Se guardan solas, una por fichero JSON, en la carpeta de datos de la app (en
 Linux, `~/.local/share/io.github.eroperez.gufodesktop/chats`), sin cifrar.
-«Conversaciones» (`Ctrl/Cmd+H`) las abre o las borra; «Exportar .md» deja la
-actual en Descargas. Las respuestas se muestran en Markdown: el HTML que traigan
+Las últimas aparecen en «Recientes», en la barra lateral, donde se abren, se
+borran y se buscan (`Ctrl/Cmd+H`); el botón de descarga del chat exporta la
+actual a `.md` en Descargas. Las respuestas se muestran en Markdown: el HTML que traigan
 se ve como texto, las imágenes no se cargan y los enlaces se abren en el
 navegador.
 

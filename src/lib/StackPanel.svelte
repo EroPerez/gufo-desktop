@@ -175,7 +175,7 @@
 </form>
 
 <div class="card">
-  <h3>En marcha</h3>
+  <header class="card-head"><span class="badge-icon"><Icon name="activity" /></span><div><h3>En marcha</h3><p>Servicios del stack y sus direcciones.</p></div></header>
   {#if unread}
     <p class="error" role="alert">{unread}</p>
   {:else if !live}
@@ -205,7 +205,7 @@
 <AvailableList items={available} {loading} error={listError} {busy} {onreload} onstart={start} />
 
 <div class="card">
-  <h3>Estado</h3>
+  <header class="card-head"><span class="badge-icon"><Icon name="cpu" /></span><div><h3>Estado</h3><p>Consultas, diagnóstico y logs.</p></div></header>
   <div class="buttons">
     <button type="button" onclick={() => stackCommand("status", "Estado del stack")} disabled={busy}>Estado</button>
     <button type="button" onclick={() => stackCommand("ps", "Modelos levantados")} disabled={busy}>Modelos levantados</button>
@@ -221,7 +221,7 @@
 </div>
 
 <div class="card">
-  <h3>Instancias adicionales</h3>
+  <header class="card-head"><span class="badge-icon"><Icon name="box" /></span><div><h3>Instancias adicionales</h3><p>Otros modelos junto al principal.</p></div></header>
   <div class="row end">
     <label>
       Modalidad
@@ -236,7 +236,7 @@
 </div>
 
 <div class="card">
-  <h3>Componentes</h3>
+  <header class="card-head"><span class="badge-icon"><Icon name="puzzle" /></span><div><h3>Componentes</h3><p>Enciende y apaga las piezas del stack.</p></div></header>
   <ul class="switches">
     {#each switches as [setting, label]}
       <li>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import { readConfig, writeConfig, type ConfigFile, type Target } from "./api";
 
   let {
@@ -89,7 +90,7 @@
 </script>
 
 <div class="card">
-  <h3>Ficheros de strix-serve</h3>
+  <header class="card-head"><span class="badge-icon"><Icon name="file" /></span><div><h3>Ficheros de strix-serve</h3><p>Configuración de los motores y perfiles.</p></div></header>
   <fieldset disabled={busy || where === null}>
     <label>
       Fichero

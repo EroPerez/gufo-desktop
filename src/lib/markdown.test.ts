@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isExternal, renderMarkdown } from "./markdown";
+import { fileName, isExternal, renderMarkdown } from "./markdown";
 
 describe("renderMarkdown", () => {
   it("renders code, lists and tables", () => {
@@ -19,5 +19,26 @@ describe("renderMarkdown", () => {
     expect(isExternal("mailto:a@b.c")).toBe(true);
     expect(isExternal("file:///etc/passwd")).toBe(false);
     expect(isExternal("#seccion")).toBe(false);
+  });
+});
+
+describe("downloading a code block", () => {
+  it("names the file from the language, or from the name that follows it", () => {
+    expect(fileName("markdown")).toBe("gufo-codigo.md");
+    expect(fileName("python main.py")).toBe("main.py");
+    expect(fileName('ts title="api.ts"')).toBe("api.ts");
+    expect(fileName("")).toBe("gufo-codigo.txt");
+    expect(fileName("constructor")).toBe("gufo-codigo.txt");
+  });
+
+  it("keeps only a plain file name", () => {
+    expect(fileName("sh ../../etc/run.sh")).toBe("run.sh");
+    expect(fileName("sh .bashrc")).toBe("gufo-codigo.sh");
+  });
+
+  it("offers both actions on a fenced block", () => {
+    const html = renderMarkdown('```md notas".md\n# Hola\n```');
+    expect(html).toContain('data-action="save" data-name="notas.md"');
+    expect(html).toContain('data-action="copy"');
   });
 });

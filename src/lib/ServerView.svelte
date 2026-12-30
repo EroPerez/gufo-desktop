@@ -117,7 +117,7 @@
 
   {#if engine === "gufo"}
     <div class="card">
-      <h3>En marcha</h3>
+      <header class="card-head"><span class="badge-icon"><Icon name="activity" /></span><div><h3>En marcha</h3><p>Los servidores detectados en este momento.</p></div></header>
       <ul class="switches">
         {#each servers.list as server (`${server.port}-${server.modality}`)}
           <li>

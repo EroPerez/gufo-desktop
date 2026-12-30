@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import Icon from "./Icon.svelte";
   import { apiRequest, cancelChat, saveFile, speakLive, transcribeLive, type ApiResponse, type Profile, type Upload } from "./api";
   import {
     buildRequest, cosine, decodeJson, decodeText, extension, groupTasks, mimeType, modalityNames, parseTranscript, profileFor, hear, transcriptOf,
@@ -249,9 +250,9 @@
   }
 </script>
 
-<div class="page wide">
+<div class="page studio">
   <div class="title">
-    <h2>{title}</h2>
+    <h2><span class="badge-icon"><Icon name={group} /></span> {title}</h2>
     <div class="segmented compact" role="group" aria-label="Tarea">
       {#each tasks as item}
         <button type="button" class={{ active: item.id === task.id }} aria-pressed={item.id === task.id} onclick={() => (active = item.id)}>{item.label}</button>
@@ -267,6 +268,8 @@
     {/if}
   </p>
 
+  <div class="workbench">
+  <div class="controls">
   {#key task.id}
     <form class="card" onsubmit={submit}>
       <fieldset disabled={current.busy !== ""}>
@@ -317,7 +320,15 @@
       </div>
     </form>
   {/key}
+  </div>
 
+  <div class="results" aria-live="polite">
+  {#if !current.outputs.length && !current.text && !current.ranking.length && !current.similarity}
+    <div class="blank">
+      <span class={["badge-icon", { pulse: current.busy !== "" }]}><Icon name={group} /></span>
+      <p>{current.busy || "Aquí aparecerá el resultado."}</p>
+    </div>
+  {/if}
   {#each current.outputs as item}
     <figure class="card">
       {#if item.type.startsWith("image/")}
@@ -371,4 +382,6 @@
       </table>
     </div>
   {/if}
+  </div>
+  </div>
 </div>
