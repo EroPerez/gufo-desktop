@@ -4,6 +4,12 @@ Aplicación de escritorio para [Gufo](https://github.com/gufo-org/gufo), hecha c
 Tauri 2 y Svelte. La interfaz corre en Linux, Windows y macOS; el motor sigue
 necesitando una máquina AMD Ryzen AI, que puede ser la misma u otra.
 
+![Chat de gufo-desktop con barra lateral, respuesta con código descargable y selector de modelo](docs/chat.png)
+
+![Vista Modelos: lista del catálogo y detalle del modelo seleccionado](docs/models.png)
+
+<sub>Capturas con datos de ejemplo.</sub>
+
 ## Dos motores
 
 **gufo** (directo) y **[strix-serve](https://github.com/EroPerez/strix-serve)**
